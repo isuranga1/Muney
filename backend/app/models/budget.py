@@ -17,6 +17,12 @@ class BudgetBucket(TimestampMixin, Base):
     goal_type only changes how it's shown:
         save  — a fund that builds up (emergency fund, investment)
         spend — a monthly allowance   (daily expenses, carefree)
+
+    `currency` is what the bucket is kept in. A USD bucket gets its share of
+    USD income as USD, and anything else converted at that month's rate.
+
+    `cover_from_id`: when this bucket goes below zero, that bucket covers the
+    gap automatically, converted at the month's rate.
     """
 
     __tablename__ = "budget_buckets"
@@ -27,6 +33,10 @@ class BudgetBucket(TimestampMixin, Base):
     goal_type: Mapped[str] = mapped_column(String(8), nullable=False, default="spend")
     color: Mapped[str | None] = mapped_column(String(9))
     sort_order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    currency: Mapped[str] = mapped_column(String(3), nullable=False)
+    cover_from_id: Mapped[int | None] = mapped_column(
+        ForeignKey("budget_buckets.id", ondelete="SET NULL")
+    )
 
 
 class BudgetMonth(TimestampMixin, Base):
@@ -68,7 +78,7 @@ class BudgetShare(Base):
 
 
 class FundMove(TimestampMixin, Base):
-    """Money moved between buckets, or into or out of one, in base currency.
+    """Money moved between buckets, or into or out of one.
 
     from and to both set — covering an overspent bucket from another one
     only to       — money added: an opening balance or a top-up
@@ -82,11 +92,13 @@ class FundMove(TimestampMixin, Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     moved_on: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    # Each side in its own bucket's currency, converted when the move was made.
+    from_amount: Mapped[Decimal | None] = mapped_column(Numeric(18, 2))
+    to_amount: Mapped[Decimal | None] = mapped_column(Numeric(18, 2))
     from_bucket_id: Mapped[int | None] = mapped_column(
         ForeignKey("budget_buckets.id", ondelete="SET NULL"), index=True
     )
     to_bucket_id: Mapped[int | None] = mapped_column(
         ForeignKey("budget_buckets.id", ondelete="SET NULL"), index=True
     )
-    amount: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False)
     note: Mapped[str | None] = mapped_column(String(200))

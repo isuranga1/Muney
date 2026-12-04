@@ -79,6 +79,8 @@ export interface Category {
   color: string | null
   keywords: string | null
   bucket_id: number | null
+  /** Income only: money landing on or after the 15th funds next month. */
+  funds_next_month: boolean
   origin: 'system' | 'user' | 'llm'
   is_archived: boolean
   sort_order: number
@@ -128,14 +130,20 @@ export interface Bucket {
   goal_type: 'save' | 'spend'
   color: string | null
   sort_order: number
+  /** What the bucket is kept in. */
+  currency: string
+  /** Covers this bucket automatically when it goes below zero. */
+  cover_from_id: number | null
 }
 
-/** One bucket's envelope for one month, in base currency. */
+/** One bucket's envelope for one month, in the bucket's own currency. */
 export interface BucketMonth {
   bucket_id: number
   name: string
   color: string | null
   goal_type: 'save' | 'spend'
+  currency: string
+  cover_from_id: number | null
   /** The month's percentage — frozen for finished months. */
   percent: number
   /** Left over (negative: overspent) from last month. */
@@ -145,7 +153,10 @@ export interface BucketMonth {
   spent: number
   moved_in: number
   moved_out: number
-  /** opening + share + moved_in − spent − moved_out */
+  /** Topped up automatically by its cover bucket / given to buckets it covers. */
+  covered_in: number
+  covered_out: number
+  /** opening + share + moved_in + covered_in − spent − moved_out − covered_out */
   available: number
   used_percent: number | null
   over: boolean
@@ -157,7 +168,12 @@ export interface BudgetMonthStatus {
   base_currency: string
   secondary_currency: string | null
   secondary_rate: number | null
+  /** Income this month's budget is built from, in base currency… */
   income_actual: number
+  /** …of which arrived last month. */
+  carried_income: number
+  /** Arrived this month, but funds next month. */
+  deferred_income: number
   income_basis: number
   basis_is_override: boolean
   total_percent: number
@@ -175,12 +191,19 @@ export interface FundStatus {
   name: string
   color: string | null
   goal_type: 'save' | 'spend'
+  currency: string
+  cover_from_id: number | null
   percent: number
+  /** In the bucket's currency. */
   balance: number
+  /** In base currency at today's rate. */
+  balance_base: number
   total_share: number
   total_spent: number
   moved_in: number
   moved_out: number
+  covered_in: number
+  covered_out: number
   this_month_share: number
   this_month_spent: number
 }
@@ -202,7 +225,9 @@ export interface FundMove {
   moved_on: string
   from_bucket_id: number | null
   to_bucket_id: number | null
-  amount: number
+  /** Each in its own bucket's currency. */
+  from_amount: number | null
+  to_amount: number | null
   note: string | null
 }
 

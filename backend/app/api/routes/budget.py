@@ -52,10 +52,50 @@ def list_buckets(db: DbSession, current_user: CurrentUser) -> list[BudgetBucket]
     return list(db.scalars(select(BudgetBucket).order_by(BudgetBucket.sort_order)).all())
 
 
+def _today_convert(db: DbSession, amount: Decimal, src: str, dst: str) -> Decimal:
+    """At today's rate; 422 when there isn't one."""
+    if src == dst:
+        return amount
+    rates = get_rate_map(db)
+    base_value = convert(amount, src, rates)
+    rate = rates.get(dst) if dst != settings.base_currency else Decimal(1)
+    if base_value is None or not rate:
+        missing = src if base_value is None else dst
+        raise HTTPException(
+            status_code=422,
+            detail=f"No exchange rate for {missing} yet — refresh rates in Settings",
+        )
+    return quantize_money(base_value / Decimal(rate))
+
+
+def _check_supported(code: str) -> None:
+    if code not in settings.currency_set:
+        raise HTTPException(status_code=422, detail=f"{code} isn't a supported currency")
+
+
+def _check_cover(db: DbSession, bucket_id: int | None, cover_from_id: int | None) -> None:
+    """The cover bucket exists, isn't the bucket itself, and doesn't lead back to it."""
+    if cover_from_id is None:
+        return
+    seen = {bucket_id}
+    current: int | None = cover_from_id
+    while current is not None:
+        if current in seen:
+            raise HTTPException(
+                status_code=422, detail="Two buckets can't cover each other — pick another one"
+            )
+        seen.add(current)
+        current = _get(db, current).cover_from_id
+
+
 @router.post("/buckets", response_model=BucketRead, status_code=status.HTTP_201_CREATED)
 def create_bucket(payload: BucketCreate, db: DbSession, current_user: CurrentUser) -> BudgetBucket:
+    data = payload.model_dump()
+    data["currency"] = data.get("currency") or settings.base_currency
+    _check_supported(data["currency"])
+    _check_cover(db, None, data.get("cover_from_id"))
     reports.freeze_past_shares(db)
-    bucket = BudgetBucket(**payload.model_dump())
+    bucket = BudgetBucket(**data)
     db.add(bucket)
     _commit(db)
     db.refresh(bucket)
@@ -66,11 +106,34 @@ def create_bucket(payload: BucketCreate, db: DbSession, current_user: CurrentUse
 def update_bucket(
     bucket_id: int, payload: BucketUpdate, db: DbSession, current_user: CurrentUser
 ) -> BudgetBucket:
+    """A new currency re-counts the bucket's history in that currency; its
+    moves are converted at today's rate."""
     bucket = _get(db, bucket_id)
     data = payload.model_dump(exclude_unset=True)
+    if "cover_from_id" in data:
+        _check_cover(db, bucket_id, data["cover_from_id"])
     if "percent" in data and Decimal(data["percent"]) != Decimal(bucket.percent):
         reports.freeze_past_shares(db)
+    new_currency = data.get("currency")
+    if new_currency and new_currency != bucket.currency:
+        _check_supported(new_currency)
+        moves = db.scalars(
+            select(FundMove).where(
+                or_(FundMove.from_bucket_id == bucket_id, FundMove.to_bucket_id == bucket_id)
+            )
+        ).all()
+        for move in moves:
+            if move.from_bucket_id == bucket_id and move.from_amount is not None:
+                move.from_amount = _today_convert(
+                    db, Decimal(move.from_amount), bucket.currency, new_currency
+                )
+            if move.to_bucket_id == bucket_id and move.to_amount is not None:
+                move.to_amount = _today_convert(
+                    db, Decimal(move.to_amount), bucket.currency, new_currency
+                )
     for field, value in data.items():
+        if field == "currency" and value is None:
+            continue
         setattr(bucket, field, value)
     _commit(db)
     db.refresh(bucket)
@@ -93,15 +156,18 @@ def delete_bucket(
     if move_to is not None:
         if move_to == bucket_id:
             raise HTTPException(status_code=422, detail="Pick a different bucket")
-        _get(db, move_to)
+        other = _get(db, move_to)
         balance = quantize_money(reports.Ledger(db).balance(bucket_id))
         if balance != 0:
+            mine = abs(balance)
+            theirs = _today_convert(db, mine, bucket.currency, other.currency)
             db.add(
                 FundMove(
                     moved_on=date.today(),
                     from_bucket_id=bucket_id if balance > 0 else move_to,
                     to_bucket_id=move_to if balance > 0 else bucket_id,
-                    amount=abs(balance),
+                    from_amount=mine if balance > 0 else theirs,
+                    to_amount=theirs if balance > 0 else mine,
                     note=f"Balance of {bucket.name}, removed",
                 )
             )
@@ -181,30 +247,23 @@ def create_move(payload: FundMoveCreate, db: DbSession, current_user: CurrentUse
         raise HTTPException(status_code=422, detail="Pick at least one bucket")
     if payload.from_bucket_id == payload.to_bucket_id:
         raise HTTPException(status_code=422, detail="Pick two different buckets")
-    for bucket_id in (payload.from_bucket_id, payload.to_bucket_id):
-        if bucket_id is not None:
-            _get(db, bucket_id)
+    source = _get(db, payload.from_bucket_id) if payload.from_bucket_id is not None else None
+    target = _get(db, payload.to_bucket_id) if payload.to_bucket_id is not None else None
 
-    base = settings.base_currency
-    currency = payload.currency or base
-    amount = Decimal(payload.amount)
+    entered = (target or source).currency  # type: ignore[union-attr]
+    currency = payload.currency or entered
+    amount = quantize_money(Decimal(payload.amount))
     note = payload.note
-    if currency != base:
-        converted = convert(amount, currency, get_rate_map(db))
-        if converted is None:
-            raise HTTPException(
-                status_code=422,
-                detail=f"No exchange rate for {currency} yet — refresh rates in Settings",
-            )
+    if currency not in {b.currency for b in (source, target) if b is not None}:
         original = f"{currency} {amount:,.2f}"
         note = f"{note} ({original})" if note else original
-        amount = converted
 
     move = FundMove(
         moved_on=payload.moved_on or date.today(),
         from_bucket_id=payload.from_bucket_id,
         to_bucket_id=payload.to_bucket_id,
-        amount=quantize_money(amount),
+        from_amount=_today_convert(db, amount, currency, source.currency) if source else None,
+        to_amount=_today_convert(db, amount, currency, target.currency) if target else None,
         note=note[:200] if note else None,
     )
     db.add(move)
