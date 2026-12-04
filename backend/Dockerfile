@@ -10,8 +10,8 @@ WORKDIR /app
 # needs no compiler. If a future pin ever loses its wheel, add:
 #   RUN apt-get update && apt-get install -y --no-install-recommends \
 #       build-essential libpq-dev && rm -rf /var/lib/apt/lists/*
-COPY requirements.txt ./
-RUN pip install -r requirements.txt
+COPY requirements.txt constraints.txt ./
+RUN pip install -r requirements.txt -c constraints.txt
 
 COPY . .
 
