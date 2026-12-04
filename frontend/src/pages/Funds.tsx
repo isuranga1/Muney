@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 
 import { EnvelopeBadge } from '@/components/badges'
-import { MoveModal, OverspendAlerts, approx } from '@/components/budget'
+import { MoveModal, OverspendAlerts, approx, fxOf } from '@/components/budget'
 import type { MoveMode } from '@/components/budget'
 import { AlertTriangleIcon, PlusIcon, TransferIcon } from '@/components/icons'
 import {
@@ -58,14 +58,14 @@ export default function Funds() {
             <p className="tabular mt-2 text-2xl font-semibold tracking-tight">
               {signedMoney(data.total, data.base_currency)}
             </p>
-            {approx(data.total, data.secondary_currency, data.secondary_rate) && (
+            {approx(data.total, data.base_currency, fxOf(data)) && (
               <p className="tabular text-sm text-ink-2">
-                {approx(data.total, data.secondary_currency, data.secondary_rate)}
+                {approx(data.total, data.base_currency, fxOf(data))}
               </p>
             )}
             <p className="mt-1 text-xs text-muted">
-              Income shared out so far, minus what was spent from each bucket. The money itself
-              stays in whichever account it's in.
+              Income shared out so far, minus what was spent from each bucket, with funds in other
+              currencies at today's rate. The money itself stays in whichever account it's in.
             </p>
           </Card>
 
@@ -124,14 +124,23 @@ function FundCard({
 }) {
   const [history, setHistory] = useState(false)
   const base = data.base_currency
+  const code = fund.currency
   const saving = fund.goal_type === 'save'
   const over = fund.balance < 0
+  const names = new Map(data.funds.map((f) => [f.bucket_id, f.name]))
+  const coverName = fund.cover_from_id ? names.get(fund.cover_from_id) : null
   const rows: [string, number][] = [
     ['Shared out to it', fund.total_share],
     ['Moved in', fund.moved_in],
+    [`Covered by ${coverName ?? 'another bucket'}`, fund.covered_in],
     ['Spent', -fund.total_spent],
     ['Moved out', -fund.moved_out],
+    ['Covered other buckets', -fund.covered_out],
   ]
+  const valued =
+    code !== base
+      ? `≈ ${signedMoney(fund.balance_base, base)} at today's rate`
+      : approx(fund.balance, code, fxOf(data))
 
   return (
     <Card className={cx('flex flex-col px-5 py-4', over && 'border-critical/45')}>
@@ -145,7 +154,8 @@ function FundCard({
           <div>
             <p className="font-semibold">{fund.name}</p>
             <p className="text-xs text-muted">
-              {percent(fund.percent)} of income · {saving ? 'fund' : 'monthly spending'}
+              {percent(fund.percent)} of income · {saving ? 'fund' : 'monthly spending'} ·{' '}
+              {code}
             </p>
           </div>
         </div>
@@ -155,13 +165,9 @@ function FundCard({
       <p
         className={cx('tabular mt-3 text-2xl font-semibold tracking-tight', over && 'text-critical')}
       >
-        {signedMoney(fund.balance, base)}
+        {signedMoney(fund.balance, code)}
       </p>
-      {approx(fund.balance, data.secondary_currency, data.secondary_rate) && (
-        <p className="tabular text-xs text-muted">
-          {approx(fund.balance, data.secondary_currency, data.secondary_rate)}
-        </p>
-      )}
+      {valued && <p className="tabular text-xs text-muted">{valued}</p>}
 
       <dl className="mt-3 flex flex-col gap-1 border-t border-hairline pt-3 text-xs">
         {rows
@@ -169,15 +175,18 @@ function FundCard({
           .map(([label, v]) => (
             <div key={label} className="flex justify-between gap-3">
               <dt className="text-muted">{label}</dt>
-              <dd className="tabular">{signedMoney(v, base)}</dd>
+              <dd className="tabular">{signedMoney(v, code)}</dd>
             </div>
           ))}
         <div className="mt-1 flex justify-between gap-3">
           <dt className="text-muted">This month</dt>
           <dd className="tabular text-ink-2">
-            {money(fund.this_month_spent, base)} spent of {money(fund.this_month_share, base)}
+            {money(fund.this_month_spent, code)} spent of {money(fund.this_month_share, code)}
           </dd>
         </div>
+        {coverName && (
+          <p className="mt-1 text-muted">If it runs out, {coverName} covers it automatically.</p>
+        )}
       </dl>
 
       <div className="mt-3 flex flex-wrap gap-2">
@@ -213,7 +222,6 @@ function describe(move: FundMove, bucketId: number, names: Map<number, string>):
 function MoveHistory({ fund, data }: { fund: FundStatus; data: FundsOverview }) {
   const moves = useMoves(fund.bucket_id)
   const remove = useDeleteMove()
-  const base = data.base_currency
   const names = new Map(data.funds.map((f) => [f.bucket_id, f.name]))
 
   if (moves.isLoading) return <Spinner />
@@ -222,13 +230,14 @@ function MoveHistory({ fund, data }: { fund: FundStatus; data: FundsOverview }) 
       <ErrorNote error={moves.error ?? remove.error} />
       {!moves.data?.length ? (
         <p className="text-xs text-muted">
-          No money moved in or out yet. Its share of income and spending in its categories are
-          counted automatically.
+          No money moved by hand yet. Its share of income, spending in its categories and
+          automatic cover are counted for you.
         </p>
       ) : (
         <ul className="divide-y divide-hairline text-sm">
           {moves.data.map((m) => {
             const into = m.to_bucket_id === fund.bucket_id
+            const amount = (into ? m.to_amount : m.from_amount) ?? 0
             return (
               <li key={m.id} className="flex items-center justify-between gap-3 py-2">
                 <div className="min-w-0">
@@ -240,7 +249,7 @@ function MoveHistory({ fund, data }: { fund: FundStatus; data: FundsOverview }) 
                 </div>
                 <div className="flex items-center gap-2">
                   <p className={cx('tabular font-medium', !into && 'text-ink-2')}>
-                    {signedMoney(into ? m.amount : -m.amount, base)}
+                    {signedMoney(into ? amount : -amount, fund.currency)}
                   </p>
                   <ConfirmButton
                     label="Undo"

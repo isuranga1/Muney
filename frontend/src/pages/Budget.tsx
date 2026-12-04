@@ -3,12 +3,14 @@ import { Link } from 'react-router-dom'
 
 import { Panel } from '@/components/charts'
 import { EnvelopeBadge } from '@/components/badges'
-import { OverspendAlerts, approx } from '@/components/budget'
+import { OverspendAlerts, approx, fxOf } from '@/components/budget'
+import type { Fx } from '@/components/budget'
 import { MonthNav, ProgressBar, useMonthState } from '@/components/finance'
 import { AlertTriangleIcon, CheckIcon, PiggyBankIcon, PlusIcon } from '@/components/icons'
 import {
   Button,
   Card,
+  Checkbox,
   ErrorNote,
   Input,
   Modal,
@@ -23,6 +25,7 @@ import {
   useBudgetMonth,
   useBuckets,
   useCategories,
+  useConfig,
   useDeleteBucket,
   useFunds,
   useSaveBucket,
@@ -40,7 +43,7 @@ export default function Budget() {
     <div className="animate-rise flex flex-col gap-5">
       <SectionHeader
         title="Budget rule"
-        subtitle="Each bucket gets its percentage of every month's income. What isn't spent carries over."
+        subtitle="Each bucket gets its percentage of the month's income. What isn't spent carries over."
         actions={
           <Link
             to="/funds"
@@ -56,6 +59,7 @@ export default function Budget() {
       <ErrorNote error={status.error} />
       {status.isLoading ? <Spinner /> : status.data && <MonthStatus status={status.data} />}
       <RuleEditor />
+      <IncomeTiming />
       <CategoryMapping />
       <History />
     </div>
@@ -69,7 +73,11 @@ function MonthStatus({ status: s }: { status: BudgetMonthStatus }) {
   const [editing, setEditing] = useState(false)
   const [value, setValue] = useState('')
   const base = s.base_currency
+  const fx = fxOf(s)
   const { year, month } = s
+  const [py, pm] = month === 1 ? [year - 1, 12] : [year, month - 1]
+  const [ny, nm] = month === 12 ? [year + 1, 1] : [year, month + 1]
+  const names = new Map(s.buckets.map((b) => [b.bucket_id, b.name]))
 
   return (
     <>
@@ -77,15 +85,18 @@ function MonthStatus({ status: s }: { status: BudgetMonthStatus }) {
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <p className="text-[0.6875rem] font-semibold tracking-[0.08em] text-muted uppercase">
-              Income shared out this month
+              Money for {monthLabel(year, month)}
             </p>
             <p className="tabular mt-1.5 text-2xl font-semibold">{money(s.income_basis, base)}</p>
             <p className="text-xs text-muted">
               {s.basis_is_override
-                ? `Set by hand · actual income so far ${money(s.income_actual, base)}`
-                : 'Actual income recorded this month'}
-              {approx(s.income_basis, s.secondary_currency, s.secondary_rate) &&
-                ` · ${approx(s.income_basis, s.secondary_currency, s.secondary_rate)}`}
+                ? `Set by hand · income counted ${money(s.income_actual, base)}`
+                : s.carried_income > 0
+                  ? s.carried_income === s.income_actual
+                    ? `Salary received at the end of ${monthLabel(py, pm)}`
+                    : `${money(s.carried_income, base)} received at the end of ${monthLabel(py, pm)}, the rest this month`
+                  : 'Income received this month'}
+              {approx(s.income_basis, base, fx) && ` · ${approx(s.income_basis, base, fx)}`}
             </p>
           </div>
           {editing ? (
@@ -138,17 +149,33 @@ function MonthStatus({ status: s }: { status: BudgetMonthStatus }) {
             </div>
           )}
         </div>
-        {s.rule_frozen && (
-          <p className="mt-3 border-t border-hairline pt-3 text-xs text-muted">
-            {monthLabel(year, month)} keeps the percentages it had. Rule changes apply from the
-            current month on.
-          </p>
+        {(s.deferred_income > 0 || s.rule_frozen) && (
+          <div className="mt-3 flex flex-col gap-1 border-t border-hairline pt-3 text-xs text-muted">
+            {s.deferred_income > 0 && (
+              <p>
+                {money(s.deferred_income, base)} that arrived this month is set aside for{' '}
+                {monthLabel(ny, nm)}.
+              </p>
+            )}
+            {s.rule_frozen && (
+              <p>
+                {monthLabel(year, month)} keeps the percentages it had. Rule changes apply from
+                the current month on.
+              </p>
+            )}
+          </div>
         )}
       </Card>
 
       <section className="stagger grid gap-3 sm:grid-cols-2">
         {s.buckets.map((b, i) => (
-          <Envelope key={b.bucket_id} b={b} base={base} color={b.color || seriesColor(i)} />
+          <Envelope
+            key={b.bucket_id}
+            b={b}
+            fx={fx}
+            names={names}
+            color={b.color || seriesColor(i)}
+          />
         ))}
       </section>
 
@@ -170,17 +197,32 @@ function MonthStatus({ status: s }: { status: BudgetMonthStatus }) {
 }
 
 /** One bucket's month: what came in, what went out, what's left. */
-function Envelope({ b, base, color }: { b: BucketMonth; base: string; color: string }) {
+function Envelope({
+  b,
+  fx,
+  names,
+  color,
+}: {
+  b: BucketMonth
+  fx: Fx
+  names: Map<number, string>
+  color: string
+}) {
   const saving = b.goal_type === 'save'
-  const pool = Math.max(b.opening, 0) + b.share + b.moved_in
+  const code = b.currency
+  const pool = Math.max(b.opening, 0) + b.share + b.moved_in + b.covered_in
   const used = b.spent + b.moved_out + Math.max(-b.opening, 0)
+  const coverName = b.cover_from_id ? names.get(b.cover_from_id) : null
   const rows: [string, number][] = [
     ['From last month', b.opening],
     [`This month's ${percent(b.percent)}`, b.share],
     ['Moved in', b.moved_in],
+    [`Covered by ${coverName ?? 'another bucket'}`, b.covered_in],
     ['Spent', -b.spent],
     ['Moved out', -b.moved_out],
+    ['Covered overspending', -b.covered_out],
   ]
+  const other = approx(b.available, code, fx)
 
   return (
     <Card className={cx('px-5 py-4', b.over && 'border-critical/45')}>
@@ -194,30 +236,26 @@ function Envelope({ b, base, color }: { b: BucketMonth; base: string; color: str
           <div>
             <p className="font-semibold">{b.name}</p>
             <p className="text-xs text-muted">
-              {percent(b.percent)} of income · {saving ? 'fund' : 'monthly spending'}
+              {percent(b.percent)} of income · {saving ? 'fund' : 'monthly spending'} · {code}
             </p>
           </div>
         </div>
         <EnvelopeBadge over={b.over} />
       </div>
 
-      <p
-        className={cx(
-          'tabular mt-3 text-xl font-semibold',
-          b.over && 'text-critical',
-        )}
-      >
-        {signedMoney(b.available, base)}
+      <p className={cx('tabular mt-3 text-xl font-semibold', b.over && 'text-critical')}>
+        {signedMoney(b.available, code)}
         <span className="ml-1.5 text-sm font-normal text-muted">
           {b.over ? 'overspent' : saving ? 'in the fund' : 'left'}
         </span>
       </p>
+      {other && <p className="tabular text-xs text-muted">{other}</p>}
       {!saving && (
         <div className="mt-2">
           <ProgressBar
             value={pool > 0 ? (used / pool) * 100 : used > 0 ? 100 : 0}
             color={color}
-            over={b.over}
+            over={b.over || b.covered_in > 0}
           />
         </div>
       )}
@@ -229,7 +267,7 @@ function Envelope({ b, base, color }: { b: BucketMonth; base: string; color: str
             <div key={label} className="flex justify-between gap-3">
               <dt className="text-muted">{label}</dt>
               <dd className={cx('tabular', v < 0 ? 'text-ink-2' : 'text-ink')}>
-                {signedMoney(v, base)}
+                {signedMoney(v, code)}
               </dd>
             </div>
           ))}
@@ -238,6 +276,9 @@ function Envelope({ b, base, color }: { b: BucketMonth; base: string; color: str
             Spent {percent(b.used_percent, 1)} of income against {percent(b.percent)} planned.
           </p>
         )}
+        {coverName && b.covered_in === 0 && (
+          <p className="mt-1 text-muted">If it runs out, {coverName} covers it automatically.</p>
+        )}
       </dl>
     </Card>
   )
@@ -245,7 +286,15 @@ function Envelope({ b, base, color }: { b: BucketMonth; base: string; color: str
 
 /* --------------------------------------------------------- rule editor */
 
-type BucketDraft = { id?: number; name: string; percent: string; goal_type: string; color: string }
+type BucketDraft = {
+  id?: number
+  name: string
+  percent: string
+  goal_type: string
+  color: string
+  currency: string
+  cover_from_id: string
+}
 
 function toDraft(b: Bucket): BucketDraft {
   return {
@@ -254,14 +303,19 @@ function toDraft(b: Bucket): BucketDraft {
     percent: String(b.percent),
     goal_type: b.goal_type,
     color: b.color ?? '#2a78d6',
+    currency: b.currency,
+    cover_from_id: b.cover_from_id ? String(b.cover_from_id) : '',
   }
 }
 
 function RuleEditor() {
   const buckets = useBuckets()
+  const config = useConfig()
   const save = useSaveBucket()
   const [drafts, setDrafts] = useState<BucketDraft[]>([])
   const [removing, setRemoving] = useState<Bucket | null>(null)
+  const base = config.data?.base_currency ?? 'LKR'
+  const currencies = config.data?.supported_currencies ?? [base]
 
   useEffect(() => {
     if (buckets.data) setDrafts(buckets.data.map(toDraft))
@@ -271,9 +325,7 @@ function RuleEditor() {
   const saved = new Map(
     (buckets.data ?? []).map((b, i) => [b.id, JSON.stringify([toDraft(b), i])]),
   )
-  const changed = drafts.filter(
-    (d, i) => !d.id || saved.get(d.id) !== JSON.stringify([d, i]),
-  )
+  const changed = drafts.filter((d, i) => !d.id || saved.get(d.id) !== JSON.stringify([d, i]))
   const total = drafts.reduce((sum, d) => sum + (Number(d.percent) || 0), 0)
 
   function update(index: number, patch: Partial<BucketDraft>) {
@@ -281,6 +333,8 @@ function RuleEditor() {
   }
 
   async function saveAll() {
+    // A cover can only point at a saved bucket, so a new bucket's cover is
+    // picked after it's been saved once.
     for (const d of changed) {
       await save.mutateAsync({
         id: d.id,
@@ -288,6 +342,8 @@ function RuleEditor() {
         percent: Number(d.percent) || 0,
         goal_type: d.goal_type,
         color: d.color,
+        currency: d.currency,
+        cover_from_id: d.cover_from_id ? Number(d.cover_from_id) : null,
         sort_order: drafts.indexOf(d),
       })
     }
@@ -310,65 +366,104 @@ function RuleEditor() {
       }
     >
       <ErrorNote error={save.error} />
-      <ul className="flex flex-col gap-2">
+      <ul className="flex flex-col divide-y divide-hairline">
         {drafts.map((d, i) => (
-          <li
-            key={d.id ?? `new-${i}`}
-            className="grid grid-cols-[auto_1fr_5.5rem] items-center gap-2 sm:grid-cols-[auto_1fr_6rem_9rem_auto]"
-          >
-            <input
-              type="color"
-              aria-label="Colour"
-              value={d.color}
-              onChange={(e) => update(i, { color: e.target.value })}
-              className="h-9 w-9 cursor-pointer rounded-lg border border-line bg-transparent"
-            />
-            <Input
-              value={d.name}
-              aria-label="Name"
-              placeholder="Bucket name"
-              onChange={(e) => update(i, { name: e.target.value })}
-            />
-            <div className="relative">
-              <Input
-                type="number"
-                inputMode="decimal"
-                min="0"
-                max="100"
-                aria-label="Percent of income"
-                value={d.percent}
-                onChange={(e) => update(i, { percent: e.target.value })}
-                className="pr-7 text-right"
+          <li key={d.id ?? `new-${i}`} className="flex flex-col gap-2 py-3 first:pt-0">
+            <div className="grid grid-cols-[auto_1fr_5.5rem] items-center gap-2 sm:grid-cols-[auto_1fr_6rem_10rem]">
+              <input
+                type="color"
+                aria-label="Colour"
+                value={d.color}
+                onChange={(e) => update(i, { color: e.target.value })}
+                className="h-9 w-9 cursor-pointer rounded-lg border border-line bg-transparent"
               />
-              <span className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-xs text-muted">
-                %
-              </span>
+              <Input
+                value={d.name}
+                aria-label="Name"
+                placeholder="Bucket name"
+                onChange={(e) => update(i, { name: e.target.value })}
+              />
+              <div className="relative">
+                <Input
+                  type="number"
+                  inputMode="decimal"
+                  min="0"
+                  max="100"
+                  aria-label="Percent of income"
+                  value={d.percent}
+                  onChange={(e) => update(i, { percent: e.target.value })}
+                  className="pr-7 text-right"
+                />
+                <span className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-xs text-muted">
+                  %
+                </span>
+              </div>
+              <Select
+                aria-label="Kind"
+                value={d.goal_type}
+                onChange={(e) => update(i, { goal_type: e.target.value })}
+                className="col-span-3 sm:col-span-1"
+              >
+                <option value="save">Fund (saves up)</option>
+                <option value="spend">Monthly spending</option>
+              </Select>
             </div>
-            <Select
-              aria-label="Kind"
-              value={d.goal_type}
-              onChange={(e) => update(i, { goal_type: e.target.value })}
-              className="col-span-2 sm:col-span-1"
-            >
-              <option value="save">Fund (saves up)</option>
-              <option value="spend">Monthly spending</option>
-            </Select>
-            {d.id ? (
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => setRemoving(buckets.data?.find((b) => b.id === d.id) ?? null)}
-              >
-                Remove
-              </Button>
-            ) : (
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => setDrafts(drafts.filter((_, j) => j !== i))}
-              >
-                Cancel
-              </Button>
+            <div className="flex flex-wrap items-center gap-2 text-xs text-ink-2 sm:pl-11">
+              <label className="flex items-center gap-1.5">
+                Kept in
+                <Select
+                  aria-label="Currency"
+                  value={d.currency}
+                  onChange={(e) => update(i, { currency: e.target.value })}
+                  className="w-24 py-1.5 text-xs"
+                >
+                  {[...new Set([...currencies, d.currency])].map((c) => (
+                    <option key={c}>{c}</option>
+                  ))}
+                </Select>
+              </label>
+              <label className="flex items-center gap-1.5">
+                If it runs out, take from
+                <Select
+                  aria-label="Covered automatically by"
+                  value={d.cover_from_id}
+                  disabled={!d.id}
+                  onChange={(e) => update(i, { cover_from_id: e.target.value })}
+                  className="w-40 py-1.5 text-xs"
+                >
+                  <option value="">Nothing (alert me)</option>
+                  {drafts
+                    .filter((o) => o.id && o.id !== d.id)
+                    .map((o) => (
+                      <option key={o.id} value={o.id}>
+                        {o.name || 'Unnamed'}
+                      </option>
+                    ))}
+                </Select>
+              </label>
+              <span className="flex-1" />
+              {d.id ? (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setRemoving(buckets.data?.find((b) => b.id === d.id) ?? null)}
+                >
+                  Remove
+                </Button>
+              ) : (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setDrafts(drafts.filter((_, j) => j !== i))}
+                >
+                  Cancel
+                </Button>
+              )}
+            </div>
+            {d.id && buckets.data?.find((b) => b.id === d.id)?.currency !== d.currency && (
+              <p className="text-xs text-warning sm:pl-11">
+                Its whole history will be counted in {d.currency}, at each month’s rate.
+              </p>
             )}
           </li>
         ))}
@@ -384,7 +479,17 @@ function RuleEditor() {
         <Button
           size="sm"
           onClick={() =>
-            setDrafts([...drafts, { name: '', percent: '0', goal_type: 'spend', color: '#6b7280' }])
+            setDrafts([
+              ...drafts,
+              {
+                name: '',
+                percent: '0',
+                goal_type: 'spend',
+                color: '#6b7280',
+                currency: base,
+                cover_from_id: '',
+              },
+            ])
           }
         >
           <PlusIcon size={14} />
@@ -410,8 +515,7 @@ function RemoveBucket({ bucket, onClose }: { bucket: Bucket; onClose: () => void
   const remove = useDeleteBucket()
   const fund = funds.data?.funds.find((f) => f.bucket_id === bucket.id)
   const others = funds.data?.funds.filter((f) => f.bucket_id !== bucket.id) ?? []
-  const [moveTo, setMoveTo] = useState<number | 0>(others[0]?.bucket_id ?? 0)
-  const base = funds.data?.base_currency ?? ''
+  const [moveTo, setMoveTo] = useState<number>(others[0]?.bucket_id ?? 0)
   const balance = fund?.balance ?? 0
 
   return (
@@ -428,7 +532,7 @@ function RemoveBucket({ bucket, onClose }: { bucket: Bucket; onClose: () => void
               <span>
                 It {balance > 0 ? 'holds' : 'is overspent by'}{' '}
                 <span className={cx('tabular font-semibold', balance < 0 && 'text-critical')}>
-                  {money(Math.abs(balance), base)}
+                  {money(Math.abs(balance), bucket.currency)}
                 </span>
                 . {balance > 0 ? 'Move it to' : 'Cover it from'}:
               </span>
@@ -464,6 +568,50 @@ function RemoveBucket({ bucket, onClose }: { bucket: Bucket; onClose: () => void
   )
 }
 
+/* -------------------------------------------------------- income timing */
+
+/** Which income pays for next month: a salary that lands at the end of the month. */
+function IncomeTiming() {
+  const categories = useCategories()
+  const save = useSaveCategory()
+  const income = (categories.data ?? []).filter((c) => c.kind === 'income')
+  if (!income.length) return null
+
+  return (
+    <Panel
+      title="Income for next month"
+      subtitle="Tick income that's paid at the end of the month for the month after, like your salary. Anything in it that lands on or after the 15th funds the next month; if it's ever paid late (before the 15th), it funds the month it arrives in."
+    >
+      <ErrorNote error={save.error} />
+      <ul className="grid gap-x-6 gap-y-1 sm:grid-cols-2">
+        {income.map((c) => (
+          <li key={c.id}>
+            <label className="flex cursor-pointer items-center justify-between gap-3 py-1.5 text-sm">
+              <span className="truncate">
+                {c.icon} {c.name}
+                {c.keywords && (
+                  <span className="ml-1.5 text-xs text-muted">({c.keywords})</span>
+                )}
+              </span>
+              <span className="flex items-center gap-2 text-xs text-muted">
+                {c.funds_next_month ? 'next month' : 'same month'}
+                <Checkbox
+                  checked={c.funds_next_month}
+                  onChange={(e) => save.mutate({ id: c.id, funds_next_month: e.target.checked })}
+                />
+              </span>
+            </label>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-3 text-xs text-muted">
+        Only want one employer’s pay to count this way? Give it its own income category (in
+        Settings, with a keyword like “pekoe”) and tick just that one.
+      </p>
+    </Panel>
+  )
+}
+
 /* ---------------------------------------------------- category mapping */
 
 function CategoryMapping() {
@@ -475,7 +623,7 @@ function CategoryMapping() {
   return (
     <Panel
       title="What comes out of each bucket"
-      subtitle="Spending in a category is taken from its bucket. Spending in no bucket isn't taken from any."
+      subtitle="Spending in a category is taken from its bucket, converted to the bucket's currency. Spending in no bucket isn't taken from any."
     >
       <ErrorNote error={save.error} />
       <ul className="grid gap-x-6 gap-y-1.5 sm:grid-cols-2">
@@ -515,7 +663,7 @@ function History() {
   return (
     <Panel
       title="Last 12 months"
-      subtitle="Share of income each bucket spent, and its balance at the month's end."
+      subtitle="Each bucket's balance at the month's end, and the share of income it spent."
     >
       <div className="scroll-x">
         <table className="w-full min-w-[32rem] text-sm">
@@ -553,11 +701,12 @@ function History() {
                         )}
                       >
                         {s.over && <AlertTriangleIcon size={12} />}
-                        {money(s.available, m.base_currency, { compact: true })}
+                        {money(s.available, s.currency, { compact: true })}
                       </span>
                       {s.used_percent !== null && (
                         <span className="block text-[0.6875rem] text-muted">
                           spent {percent(s.used_percent)} / {percent(s.percent)}
+                          {s.covered_in > 0 && ' · covered'}
                         </span>
                       )}
                     </td>

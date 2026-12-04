@@ -204,7 +204,7 @@ export default function Home() {
                   </div>
                   <ProgressBar
                     value={(() => {
-                      const pool = Math.max(b.opening, 0) + b.share + b.moved_in
+                      const pool = Math.max(b.opening, 0) + b.share + b.moved_in + b.covered_in
                       const used = b.spent + b.moved_out + Math.max(-b.opening, 0)
                       return pool > 0 ? (used / pool) * 100 : used > 0 ? 100 : 0
                     })()}
@@ -212,9 +212,9 @@ export default function Home() {
                     over={b.over}
                   />
                   <p className="tabular mt-1 text-xs text-muted">
-                    {money(b.spent, base)} spent ·{' '}
+                    {money(b.spent, b.currency)} spent ·{' '}
                     <span className={cx(b.over && 'font-medium text-critical')}>
-                      {signedMoney(b.available, base)} {b.over ? 'over' : 'left'}
+                      {signedMoney(b.available, b.currency)} {b.over ? 'over' : 'left'}
                     </span>
                   </p>
                 </li>

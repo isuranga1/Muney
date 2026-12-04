@@ -1,10 +1,11 @@
 /**
  * Pieces shared by the Budget and Funds pages.
  *
- * Every bucket is an envelope: it gets its percentage of each month's income,
- * spending in its categories comes out, and what's left carries over. When one
- * goes negative, money is moved in from another bucket. The percentages never
- * change; only the balances do.
+ * Every bucket is an envelope kept in its own currency: it gets its
+ * percentage of each month's income, spending in its categories comes out, and
+ * what's left carries over. A bucket can be covered automatically by another
+ * one; otherwise, when it goes negative, money is moved in by hand. The
+ * percentages never change; only the balances do.
  */
 import { useState } from 'react'
 import type { FormEvent } from 'react'
@@ -15,21 +16,39 @@ import { localDate, money, signedMoney } from '@/lib/format'
 import { useConfig, useMoveMoney } from '@/lib/queries'
 import type { FundStatus, FundsOverview } from '@/types'
 
-/** "≈ USD 200.00" beside a base-currency amount, when there's a rate. */
-export function approx(
-  amount: number,
-  secondary: string | null,
-  rate: number | null,
-): string | null {
-  if (!secondary || !rate) return null
-  return `≈ ${signedMoney(amount / rate, secondary)}`
+/** Today's rates as far as the page knows them: base, and the secondary currency. */
+export type Fx = { base: string; secondary: string | null; rate: number | null }
+
+export function fxOf(data: {
+  base_currency: string
+  secondary_currency: string | null
+  secondary_rate: number | null
+}): Fx {
+  return { base: data.base_currency, secondary: data.secondary_currency, rate: data.secondary_rate }
+}
+
+/** An amount in another currency, when the page has the rate for it. */
+export function convertFx(amount: number, from: string, to: string, fx: Fx): number | null {
+  if (from === to) return amount
+  if (!fx.secondary || !fx.rate) return null
+  if (from === fx.base && to === fx.secondary) return amount / fx.rate
+  if (from === fx.secondary && to === fx.base) return amount * fx.rate
+  return null
+}
+
+/** "≈ USD 200.00" under an LKR figure, or "≈ LKR 60,000" under a USD one. */
+export function approx(amount: number, currency: string, fx: Fx): string | null {
+  const other = currency === fx.base ? fx.secondary : fx.base
+  if (!other) return null
+  const value = convertFx(amount, currency, other, fx)
+  return value === null ? null : `≈ ${signedMoney(value, other)}`
 }
 
 /* ------------------------------------------------------- overspend alert */
 
 /**
  * Every overspent bucket, each with a way to cover it from another bucket.
- * Shown at the top of the Budget and Funds pages.
+ * Buckets with automatic cover only show up here once their cover runs dry.
  */
 export function OverspendAlerts({ data }: { data: FundsOverview }) {
   const over = data.funds.filter((f) => f.balance < 0)
@@ -56,28 +75,27 @@ export function OverspendAlerts({ data }: { data: FundsOverview }) {
 
 function CoverRow({ fund, data }: { fund: FundStatus; data: FundsOverview }) {
   const move = useMoveMoney()
-  const base = data.base_currency
+  const fx = fxOf(data)
   const deficit = -fund.balance
   const sources = data.funds
     .filter((f) => f.bucket_id !== fund.bucket_id)
-    .sort((a, b) => b.balance - a.balance)
+    .sort((a, b) => b.balance_base - a.balance_base)
   const [from, setFrom] = useState(sources[0]?.bucket_id ?? 0)
   const [amount, setAmount] = useState(String(deficit))
   const source = sources.find((f) => f.bucket_id === from)
-  const leaves = source ? source.balance - (Number(amount) || 0) : 0
+  const taken = source ? convertFx(Number(amount) || 0, fund.currency, source.currency, fx) : null
+  const leaves = source && taken !== null ? source.balance - taken : null
+  const note = approx(deficit, fund.currency, fx)
 
   if (!sources.length) return null
   return (
     <li className="rounded-xl border border-hairline bg-surface/60 px-3 py-3">
       <p className="text-sm">
         <span className="font-semibold">{fund.name}</span> is over by{' '}
-        <span className="tabular font-semibold text-critical">{money(deficit, base)}</span>
-        {approx(deficit, data.secondary_currency, data.secondary_rate) && (
-          <span className="text-muted">
-            {' '}
-            ({approx(deficit, data.secondary_currency, data.secondary_rate)})
-          </span>
-        )}
+        <span className="tabular font-semibold text-critical">
+          {money(deficit, fund.currency)}
+        </span>
+        {note && <span className="text-muted"> ({note})</span>}
       </p>
       <form
         className="mt-2 flex flex-wrap items-center gap-2"
@@ -87,18 +105,19 @@ function CoverRow({ fund, data }: { fund: FundStatus; data: FundsOverview }) {
             from_bucket_id: from,
             to_bucket_id: fund.bucket_id,
             amount: Number(amount),
+            currency: fund.currency,
             note: `Cover ${fund.name}`,
           })
         }}
       >
-        <span className="text-sm text-ink-2">Take</span>
+        <span className="text-sm text-ink-2">Take {fund.currency}</span>
         <Input
           type="number"
           inputMode="decimal"
           step="0.01"
           min="0.01"
           required
-          aria-label="Amount"
+          aria-label={`Amount in ${fund.currency}`}
           value={amount}
           onChange={(e) => setAmount(e.target.value)}
           className="w-32 py-2"
@@ -112,7 +131,7 @@ function CoverRow({ fund, data }: { fund: FundStatus; data: FundsOverview }) {
         >
           {sources.map((s) => (
             <option key={s.bucket_id} value={s.bucket_id}>
-              {s.name} · {signedMoney(s.balance, base)}
+              {s.name} · {signedMoney(s.balance, s.currency)}
             </option>
           ))}
         </Select>
@@ -121,9 +140,14 @@ function CoverRow({ fund, data }: { fund: FundStatus; data: FundsOverview }) {
           Cover
         </Button>
       </form>
-      {source && leaves < 0 && (
+      {source && taken !== null && source.currency !== fund.currency && (
+        <p className="mt-1.5 text-xs text-muted">
+          About {money(taken, source.currency)} from {source.name} at today’s rate.
+        </p>
+      )}
+      {source && leaves !== null && leaves < 0 && (
         <p className="mt-1.5 text-xs text-warning">
-          That leaves {source.name} overspent by {money(-leaves, base)}.
+          That leaves {source.name} overspent by {money(-leaves, source.currency)}.
         </p>
       )}
       <ErrorNote error={move.error} />
@@ -166,15 +190,16 @@ export function MoveModal({
 }) {
   const config = useConfig()
   const move = useMoveMoney()
-  const base = data.base_currency
-  const currencies = config.data?.supported_currencies ?? [base]
+  const currencies = config.data?.supported_currencies ?? [fund.currency]
   const others = data.funds.filter((f) => f.bucket_id !== fund.bucket_id)
   const [to, setTo] = useState(others[0]?.bucket_id ?? 0)
   const [amount, setAmount] = useState('')
-  const [currency, setCurrency] = useState(base)
+  const [currency, setCurrency] = useState(fund.currency)
   const [date, setDate] = useState(localDate())
   const [note, setNote] = useState('')
   const text = MODE_TEXT[mode]
+  const target = others.find((f) => f.bucket_id === to)
+  const involved = [fund.currency, ...(mode === 'move' && target ? [target.currency] : [])]
 
   function submit(event: FormEvent) {
     event.preventDefault()
@@ -197,7 +222,7 @@ export function MoveModal({
         <p className="text-sm text-ink-2">
           {text.hint} It holds{' '}
           <span className={cx('tabular font-medium', fund.balance < 0 && 'text-critical')}>
-            {signedMoney(fund.balance, base)}
+            {signedMoney(fund.balance, fund.currency)}
           </span>{' '}
           now.
         </p>
@@ -206,7 +231,7 @@ export function MoveModal({
             <Select value={to} onChange={(e) => setTo(Number(e.target.value))}>
               {others.map((f) => (
                 <option key={f.bucket_id} value={f.bucket_id}>
-                  {f.name} · {signedMoney(f.balance, base)}
+                  {f.name} · {signedMoney(f.balance, f.currency)}
                 </option>
               ))}
             </Select>
@@ -233,9 +258,10 @@ export function MoveModal({
             </Select>
           </Field>
         </div>
-        {currency !== base && (
+        {involved.some((c) => c !== currency) && (
           <p className="-mt-2 text-xs text-muted">
-            Converted to {base} at today’s rate. Buckets are kept in {base}.
+            Converted at today’s rate into each bucket’s currency (
+            {[...new Set(involved)].join(' / ')}).
           </p>
         )}
         <div className="grid gap-3 sm:grid-cols-2">

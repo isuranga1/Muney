@@ -100,6 +100,7 @@ class CategoryCreate(BaseModel):
     color: str | None = Field(default=None, max_length=9)
     keywords: str | None = None
     bucket_id: int | None = None
+    funds_next_month: bool = False
     sort_order: int = 0
 
 
@@ -111,6 +112,7 @@ class CategoryUpdate(BaseModel):
     color: str | None = Field(default=None, max_length=9)
     keywords: str | None = None
     bucket_id: int | None = None
+    funds_next_month: bool | None = None
     is_archived: bool | None = None
     sort_order: int | None = None
     # Accepting an LLM-made category flips this to "user".
@@ -125,6 +127,7 @@ class CategoryRead(ORMModel):
     color: str | None
     keywords: str | None
     bucket_id: int | None
+    funds_next_month: bool
     origin: str
     is_archived: bool
     sort_order: int
@@ -199,6 +202,9 @@ class BucketCreate(BaseModel):
     goal_type: GoalType = GoalType.spend
     color: str | None = Field(default=None, max_length=9)
     sort_order: int = 0
+    # Defaults to the base currency.
+    currency: CurrencyCode | None = None
+    cover_from_id: int | None = None
 
 
 class BucketUpdate(BaseModel):
@@ -209,6 +215,8 @@ class BucketUpdate(BaseModel):
     goal_type: GoalType | None = None
     color: str | None = Field(default=None, max_length=9)
     sort_order: int | None = None
+    currency: CurrencyCode | None = None
+    cover_from_id: int | None = None
 
 
 class BucketRead(ORMModel):
@@ -218,15 +226,20 @@ class BucketRead(ORMModel):
     goal_type: str
     color: str | None
     sort_order: int
+    currency: str
+    cover_from_id: int | None
 
 
 class BucketMonth(BaseModel):
-    """One bucket's envelope for one month, all in base currency."""
+    """One bucket's envelope for one month, in the bucket's own currency."""
 
     bucket_id: int
     name: str
     color: str | None
     goal_type: str
+    currency: str
+    # The bucket that tops this one up automatically when it goes below zero.
+    cover_from_id: int | None
     # The month's percentage: frozen for finished months, the live rule otherwise.
     percent: Money
     # Left over (or overspent) at the end of last month.
@@ -238,7 +251,10 @@ class BucketMonth(BaseModel):
     # Covered from, or given to, other buckets; plus money added or taken out.
     moved_in: Money
     moved_out: Money
-    # opening + share + moved_in - spent - moved_out
+    # Topped up automatically by its cover bucket / given to buckets it covers.
+    covered_in: Money
+    covered_out: Money
+    # opening + share + moved_in + covered_in - spent - moved_out - covered_out
     available: Money
     # spent / income, for "planned 50%, used 62%".
     used_percent: float | None
@@ -253,7 +269,12 @@ class BudgetMonthStatus(BaseModel):
     secondary_currency: str | None
     # Base-currency units per 1 secondary, today.
     secondary_rate: float | None
+    # Income this month's budget is built from (base currency)...
     income_actual: Money
+    # ...of which arrived last month (a salary paid at the end of the month).
+    carried_income: Money
+    # Arrived this month, but funds next month.
+    deferred_income: Money
     income_basis: Money
     basis_is_override: bool
     total_percent: Money
@@ -277,13 +298,20 @@ class FundStatus(BaseModel):
     name: str
     color: str | None
     goal_type: str
+    currency: str
+    cover_from_id: int | None
     percent: Money
+    # In the bucket's currency.
     balance: Money
-    # All months so far.
+    # In base currency at today's rate.
+    balance_base: Money
+    # All months so far, in the bucket's currency.
     total_share: Money
     total_spent: Money
     moved_in: Money
     moved_out: Money
+    covered_in: Money
+    covered_out: Money
     this_month_share: Money
     this_month_spent: Money
 
@@ -296,6 +324,7 @@ class FundsOverview(BaseModel):
     since_year: int
     since_month: int
     funds: list[FundStatus]
+    # Base currency at today's rates.
     total: Money
     # Spending in no bucket, all months so far — it's not in any balance.
     unassigned_spend: Money
@@ -307,7 +336,8 @@ class FundMoveCreate(BaseModel):
     from_bucket_id: int | None = None
     to_bucket_id: int | None = None
     amount: Money = Field(gt=0)
-    # Converted to base currency at today's rate.
+    # Defaults to the destination bucket's currency (the source's, for a
+    # take-out). Each side is converted to its bucket's currency at today's rate.
     currency: CurrencyCode | None = None
     moved_on: date | None = None
     note: str | None = Field(default=None, max_length=200)
@@ -318,7 +348,9 @@ class FundMoveRead(ORMModel):
     moved_on: date
     from_bucket_id: int | None
     to_bucket_id: int | None
-    amount: Money
+    # Each in its own bucket's currency.
+    from_amount: Money | None
+    to_amount: Money | None
     note: str | None
 
 

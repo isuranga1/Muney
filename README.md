@@ -51,9 +51,22 @@ The money never has to move between accounts. Add, remove or re-weight buckets
 any time; a change applies from the current month on, and past months keep the
 percentages they had. Removing a bucket hands its balance to another one.
 
-**Overspending** — when a bucket goes below zero, the Budget and Funds pages
-show an alert with a one-tap fix: cover the gap from another bucket. That moves
-money between the two balances; the percentages stay as they are.
+Each bucket is kept in a currency of your choice — e.g. Investment in USD, so a
+USD salary puts exactly its 20% in USD there. Spending and income in other
+currencies convert at the rate that month's own transactions were recorded at,
+so past balances don't move with the exchange rate.
+
+**Salary paid for next month** — mark an income category "funds next month"
+and anything in it that lands on or after the 15th (a salary paid on the 28th)
+becomes next month's budget. Paid late, before the 15th, it funds the month it
+arrives in.
+
+**Overspending** — a bucket can be covered automatically by another one, e.g.
+Daily expenses and Carefree drawing on Investment: whenever they go below zero,
+Investment pays the gap (in USD, at the month's rate). Without automatic cover,
+or once the cover runs out, the Budget and Funds pages show an alert with a
+one-tap fix: cover the gap from another bucket. Either way the percentages stay
+as they are; only balances move.
 
 **Funds** — what each bucket holds now, and how it got there: income shared out,
 spending, and money moved in or out. Move money between buckets, add an opening

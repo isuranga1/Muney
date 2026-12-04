@@ -21,6 +21,9 @@ class Category(TimestampMixin, Base):
     bucket_id: Mapped[int | None] = mapped_column(
         ForeignKey("budget_buckets.id", ondelete="SET NULL"), index=True
     )
+    # Income categories only: money that lands late in a month (on or after
+    # the 15th) funds the next month's budget, e.g. a salary paid on the 28th.
+    funds_next_month: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     # system (seeded) | user | llm — llm ones are flagged in the UI for review.
     origin: Mapped[str] = mapped_column(String(8), default="user", nullable=False)
     is_archived: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)

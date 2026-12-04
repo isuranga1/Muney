@@ -199,11 +199,23 @@ def year_report(db: Session, year: int) -> YearReport:
 
 # ------------------------------------------------------------------- budget
 #
-# Every bucket is an envelope. Each month it receives that month's income x
-# its percent, spending in its categories comes out, and what's left carries
-# into the next month. Moves cover one bucket from another, or add or take out
-# money. One pass from the first month with data computes every month, so the
-# month view, the history and the fund balances always agree.
+# Every bucket is an envelope, kept in its own currency. Each month it gets
+# that month's income x its percent, spending in its categories comes out,
+# and what's left carries into the next month. Moves shift money between
+# buckets by hand; a bucket with `cover_from_id` is topped up automatically
+# from that bucket whenever it goes below zero.
+#
+# Income in a `funds_next_month` category that lands on or after the 15th (a
+# salary paid on the 28th) is next month's money, not this month's.
+#
+# Conversions use the rate each month's own transactions were recorded at —
+# rate history isn't stored, but every foreign transaction carries its amount
+# and its frozen base value — so past balances don't move when rates do.
+# One pass from the first month with data computes everything, so the month
+# view, the history and the fund balances always agree.
+
+NEXT_MONTH_FROM_DAY = 15
+ONE = Decimal(1)
 
 
 def _secondary() -> str:
@@ -258,8 +270,67 @@ def freeze_past_shares(db: Session) -> None:
     db.flush()
 
 
+class MonthRates:
+    """Base-currency units per 1 unit of a currency, month by month.
+
+    Taken from the foreign transactions recorded that month; a month without
+    any uses the latest month before it that has some, then today's rate.
+    """
+
+    def __init__(self, txns: list[Transaction], today: dict[str, Decimal]) -> None:
+        base = settings.base_currency
+        sums: dict[tuple[str, tuple[int, int]], list[Decimal]] = defaultdict(lambda: [ZERO, ZERO])
+        for txn in txns:
+            if txn.currency == base or txn.base_amount is None or not txn.amount:
+                continue
+            row = sums[(txn.currency, _ym(txn.occurred_on))]
+            row[0] += abs(Decimal(txn.base_amount))
+            row[1] += abs(Decimal(txn.amount))
+        self._by: dict[str, dict[tuple[int, int], Decimal]] = defaultdict(dict)
+        for (code, ym), (base_total, amount) in sums.items():
+            if base_total > 0 and amount > 0:
+                self._by[code][ym] = base_total / amount
+        self._today = today
+        self._cache: dict[tuple[str, tuple[int, int]], Decimal] = {}
+
+    def get(self, code: str, ym: tuple[int, int]) -> Decimal:
+        if code == settings.base_currency:
+            return ONE
+        key = (code, ym)
+        if key not in self._cache:
+            months = self._by.get(code)
+            if months:
+                earlier = [m for m in months if m <= ym]
+                self._cache[key] = months[max(earlier) if earlier else min(months)]
+            else:
+                rate = self._today.get(code)
+                self._cache[key] = Decimal(rate) if rate else ONE
+        return self._cache[key]
+
+    def convert(self, amount: Decimal, src: str, dst: str, ym: tuple[int, int]) -> Decimal:
+        if src == dst:
+            return amount
+        return amount * self.get(src, ym) / self.get(dst, ym)
+
+
+def _value_in(txn: Transaction, code: str, rates: MonthRates) -> Decimal:
+    """A transaction's size in `code`: its own amount if it's in that currency."""
+    if txn.currency == code:
+        return abs(Decimal(txn.amount))
+    return rates.convert(_value(txn), settings.base_currency, code, _ym(txn.occurred_on))
+
+
 class _Line:
-    __slots__ = ("percent", "opening", "share", "spent", "moved_in", "moved_out")
+    __slots__ = (
+        "percent",
+        "opening",
+        "share",
+        "spent",
+        "moved_in",
+        "moved_out",
+        "covered_in",
+        "covered_out",
+    )
 
     def __init__(self, percent: Decimal, opening: Decimal) -> None:
         self.percent = percent
@@ -268,22 +339,54 @@ class _Line:
         self.spent = ZERO
         self.moved_in = ZERO
         self.moved_out = ZERO
+        self.covered_in = ZERO
+        self.covered_out = ZERO
 
     @property
     def available(self) -> Decimal:
-        return self.opening + self.share + self.moved_in - self.spent - self.moved_out
+        return (
+            self.opening
+            + self.share
+            + self.moved_in
+            + self.covered_in
+            - self.spent
+            - self.moved_out
+            - self.covered_out
+        )
 
 
 class _Month:
-    __slots__ = ("income", "basis", "override", "frozen", "unassigned", "lines")
+    __slots__ = (
+        "income",
+        "carried_income",
+        "deferred_income",
+        "basis",
+        "override",
+        "frozen",
+        "unassigned",
+        "lines",
+    )
 
     def __init__(self) -> None:
+        # Income this month's budget is built from, in base currency.
         self.income = ZERO
+        # ...of which arrived last month.
+        self.carried_income = ZERO
+        # Arrived this month, but funds next month.
+        self.deferred_income = ZERO
         self.basis = ZERO
         self.override = False
         self.frozen = False
         self.unassigned = ZERO
         self.lines: dict[int, _Line] = {}
+
+
+def _funds_month(txn: Transaction, categories: dict[int, Category]) -> tuple[int, int]:
+    ym = _ym(txn.occurred_on)
+    category = categories.get(txn.category_id) if txn.category_id else None
+    if category and category.funds_next_month and txn.occurred_on.day >= NEXT_MONTH_FROM_DAY:
+        return next_month(*ym)
+    return ym
 
 
 class Ledger:
@@ -295,10 +398,12 @@ class Ledger:
         self.buckets = list(
             db.scalars(select(BudgetBucket).order_by(BudgetBucket.sort_order)).all()
         )
+        self.by_id = {b.id: b for b in self.buckets}
         self.start = min(first_month(db) or current, until)
         last_day = month_bounds(*until)[1]
 
         txns = _transactions(db, month_bounds(*self.start)[0], last_day)
+        self.rates = rates = MonthRates(txns, get_rate_map(db))
         categories = _categories(db)
         overrides = {
             (r.year, r.month): Decimal(r.income_basis)
@@ -309,9 +414,18 @@ class Ledger:
             shares[(row.year, row.month)][row.bucket_id] = Decimal(row.percent)
         live = {b.id: Decimal(b.percent) for b in self.buckets}
 
-        by_month: dict[tuple[int, int], list[Transaction]] = defaultdict(list)
+        income_for: dict[tuple[int, int], list[Transaction]] = defaultdict(list)
+        deferred: dict[tuple[int, int], Decimal] = defaultdict(lambda: ZERO)
+        expenses: dict[tuple[int, int], list[Transaction]] = defaultdict(list)
         for txn in txns:
-            by_month[_ym(txn.occurred_on)].append(txn)
+            ym = _ym(txn.occurred_on)
+            if txn.kind == "income":
+                funds = _funds_month(txn, categories)
+                income_for[funds].append(txn)
+                if funds != ym:
+                    deferred[ym] += _value(txn)
+            elif txn.kind == "expense":
+                expenses[ym].append(txn)
         moves_by_month: dict[tuple[int, int], list[FundMove]] = defaultdict(list)
         for move in db.scalars(select(FundMove).where(FundMove.moved_on <= last_day)).all():
             moves_by_month[_ym(move.moved_on)].append(move)
@@ -321,34 +435,66 @@ class Ledger:
         ym = self.start
         while ym <= until:
             m = _Month()
-            in_month = by_month.get(ym, [])
-            m.income = _sum(in_month, "income")
+            incoming = income_for.get(ym, [])
+            m.income = sum((_value(t) for t in incoming), ZERO)
+            m.carried_income = sum((_value(t) for t in incoming if _ym(t.occurred_on) != ym), ZERO)
+            m.deferred_income = deferred[ym]
             m.override = ym in overrides
             m.basis = overrides.get(ym, m.income)
             m.frozen = ym in shares
             percents = shares.get(ym, live)
+
             for bucket in self.buckets:
                 line = _Line(percents.get(bucket.id, ZERO), carried[bucket.id])
-                line.share = m.basis * line.percent / 100
+                if m.override:
+                    income = rates.convert(m.basis, settings.base_currency, bucket.currency, ym)
+                else:
+                    income = sum((_value_in(t, bucket.currency, rates) for t in incoming), ZERO)
+                line.share = income * line.percent / 100
                 m.lines[bucket.id] = line
-            for txn in in_month:
-                if txn.kind != "expense":
-                    continue
+
+            for txn in expenses.get(ym, []):
                 category = categories.get(txn.category_id) if txn.category_id else None
-                line = m.lines.get(category.bucket_id) if category and category.bucket_id else None
-                if line is not None:
-                    line.spent += _value(txn)
+                bucket = self.by_id.get(category.bucket_id) if category and category.bucket_id else None
+                if bucket is not None:
+                    m.lines[bucket.id].spent += _value_in(txn, bucket.currency, rates)
                 else:
                     m.unassigned += _value(txn)
+
             for move in moves_by_month.get(ym, []):
-                amount = Decimal(move.amount)
-                if move.to_bucket_id in m.lines:
-                    m.lines[move.to_bucket_id].moved_in += amount
-                if move.from_bucket_id in m.lines:
-                    m.lines[move.from_bucket_id].moved_out += amount
+                if move.to_bucket_id in m.lines and move.to_amount is not None:
+                    m.lines[move.to_bucket_id].moved_in += Decimal(move.to_amount)
+                if move.from_bucket_id in m.lines and move.from_amount is not None:
+                    m.lines[move.from_bucket_id].moved_out += Decimal(move.from_amount)
+
+            self._cover(m, ym)
             carried = {bid: line.available for bid, line in m.lines.items()}
             self.months[ym] = m
             ym = next_month(*ym)
+
+    def _cover(self, m: _Month, ym: tuple[int, int]) -> None:
+        """Top up every overspent bucket from its cover bucket.
+
+        Repeated so a cover bucket that's itself covered gets topped up too;
+        bounded by the bucket count, so a loop of covers can't spin.
+        """
+        for _ in range(len(self.buckets)):
+            changed = False
+            for bucket in self.buckets:
+                source = self.by_id.get(bucket.cover_from_id) if bucket.cover_from_id else None
+                if source is None or source.id == bucket.id:
+                    continue
+                line = m.lines[bucket.id]
+                gap = -quantize_money(line.available)
+                if gap <= 0:
+                    continue
+                line.covered_in += gap
+                m.lines[source.id].covered_out += self.rates.convert(
+                    gap, bucket.currency, source.currency, ym
+                )
+                changed = True
+            if not changed:
+                return
 
     def month(self, year: int, month: int) -> _Month:
         """A month before the first with data is empty."""
@@ -360,7 +506,7 @@ class Ledger:
         return empty
 
     def balance(self, bucket_id: int) -> Decimal:
-        """What the bucket holds now."""
+        """What the bucket holds now, in its own currency."""
         line = self.month(*_ym(date.today())).lines.get(bucket_id)
         return line.available if line else ZERO
 
@@ -375,34 +521,42 @@ def _status(
     ledger: Ledger, year: int, month: int, secondary: tuple[str | None, float | None]
 ) -> BudgetMonthStatus:
     m = ledger.month(year, month)
+    base = settings.base_currency
     rows = []
     for bucket in ledger.buckets:
         line = m.lines[bucket.id]
         available = quantize_money(line.available)
+        spent_base = ledger.rates.convert(line.spent, bucket.currency, base, (year, month))
         rows.append(
             BucketMonth(
                 bucket_id=bucket.id,
                 name=bucket.name,
                 color=bucket.color,
                 goal_type=bucket.goal_type,
+                currency=bucket.currency,
+                cover_from_id=bucket.cover_from_id,
                 percent=line.percent,
                 opening=quantize_money(line.opening),
                 share=quantize_money(line.share),
                 spent=quantize_money(line.spent),
                 moved_in=quantize_money(line.moved_in),
                 moved_out=quantize_money(line.moved_out),
+                covered_in=quantize_money(line.covered_in),
+                covered_out=quantize_money(line.covered_out),
                 available=available,
-                used_percent=float(line.spent / m.basis * 100) if m.basis > 0 else None,
+                used_percent=float(spent_base / m.basis * 100) if m.basis > 0 else None,
                 over=available < 0,
             )
         )
     return BudgetMonthStatus(
         year=year,
         month=month,
-        base_currency=settings.base_currency,
+        base_currency=base,
         secondary_currency=secondary[0],
         secondary_rate=secondary[1],
         income_actual=quantize_money(m.income),
+        carried_income=quantize_money(m.carried_income),
+        deferred_income=quantize_money(m.deferred_income),
         income_basis=quantize_money(m.basis),
         basis_is_override=m.override,
         total_percent=sum((line.percent for line in m.lines.values()), ZERO),
@@ -433,22 +587,37 @@ def fund_overview(db: Session) -> FundsOverview:
     """Every bucket's balance today, and what built it."""
     ledger = Ledger(db)
     today = _ym(date.today())
+    base = settings.base_currency
+    rates = get_rate_map(db)
     funds = []
     for bucket in ledger.buckets:
         lines = [m.lines[bucket.id] for ym, m in ledger.months.items() if ym <= today]
         now = ledger.month(*today).lines[bucket.id]
+        balance = quantize_money(now.available)
+        # Valued at today's rate, so a USD fund's worth in LKR follows the market.
+        rate = rates.get(bucket.currency) if bucket.currency != base else ONE
+        rate = Decimal(rate) if rate else ledger.rates.get(bucket.currency, today)
+
+        def total(attr: str) -> Decimal:
+            return quantize_money(sum((getattr(x, attr) for x in lines), ZERO))
+
         funds.append(
             FundStatus(
                 bucket_id=bucket.id,
                 name=bucket.name,
                 color=bucket.color,
                 goal_type=bucket.goal_type,
+                currency=bucket.currency,
+                cover_from_id=bucket.cover_from_id,
                 percent=bucket.percent,
-                balance=quantize_money(now.available),
-                total_share=quantize_money(sum((x.share for x in lines), ZERO)),
-                total_spent=quantize_money(sum((x.spent for x in lines), ZERO)),
-                moved_in=quantize_money(sum((x.moved_in for x in lines), ZERO)),
-                moved_out=quantize_money(sum((x.moved_out for x in lines), ZERO)),
+                balance=balance,
+                balance_base=quantize_money(balance * rate),
+                total_share=total("share"),
+                total_spent=total("spent"),
+                moved_in=total("moved_in"),
+                moved_out=total("moved_out"),
+                covered_in=total("covered_in"),
+                covered_out=total("covered_out"),
                 this_month_share=quantize_money(now.share),
                 this_month_spent=quantize_money(now.spent),
             )
@@ -456,12 +625,12 @@ def fund_overview(db: Session) -> FundsOverview:
     secondary, rate = _secondary_fields(db)
     unassigned = sum((m.unassigned for ym, m in ledger.months.items() if ym <= today), ZERO)
     return FundsOverview(
-        base_currency=settings.base_currency,
+        base_currency=base,
         secondary_currency=secondary,
         secondary_rate=rate,
         since_year=ledger.start[0],
         since_month=ledger.start[1],
         funds=funds,
-        total=quantize_money(sum((f.balance for f in funds), ZERO)),
+        total=quantize_money(sum((f.balance_base for f in funds), ZERO)),
         unassigned_spend=quantize_money(unassigned),
     )
