@@ -741,7 +741,7 @@ function ArticleCard({
             target="_blank"
             rel="noopener noreferrer"
             onClick={onOpen}
-            className="group inline-flex items-start gap-1.5 text-base leading-snug font-medium text-ink hover:text-series-1"
+            className="group inline-flex items-start gap-1.5 text-base leading-snug font-medium text-ink hover:text-ink-2"
           >
             {article.title}
             <ExternalLinkIcon
@@ -763,7 +763,7 @@ function ArticleCard({
           className={cx(
             'spring grid size-8 shrink-0 place-items-center rounded-full',
             article.is_saved
-              ? 'bg-series-1/15 text-series-1'
+              ? 'bg-accent text-accent-ink'
               : 'text-muted hover:bg-black/5 hover:text-ink dark:hover:bg-white/10',
           )}
         >

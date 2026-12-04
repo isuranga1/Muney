@@ -59,16 +59,23 @@
 
 /* --------------------------------------------------------------- classes */
 
+/* Fill mode is `backwards`, never `both`: holding the final keyframe keeps a
+   transform on the element after the animation ends, and any transformed
+   ancestor turns `position: fixed` descendants into "fixed to this box" —
+   which once parked the + button and the edit sheet at the bottom of the page
+   instead of the screen. `backwards` still hides staggered items until their
+   delay starts, then lets go. */
+
 .animate-rise {
-  animation: muney-rise var(--dur-slow) var(--ease) both;
+  animation: muney-rise var(--dur-slow) var(--ease) backwards;
 }
 
 .animate-fade {
-  animation: muney-fade var(--dur-base) ease both;
+  animation: muney-fade var(--dur-base) ease backwards;
 }
 
 .animate-pop {
-  animation: muney-pop var(--dur-base) var(--ease) both;
+  animation: muney-pop var(--dur-base) var(--ease) backwards;
 }
 
 .animate-spin-slow {
@@ -81,7 +88,7 @@
  * list never leaves you waiting on the tail.
  */
 .stagger > * {
-  animation: muney-rise var(--dur-slow) var(--ease) both;
+  animation: muney-rise var(--dur-slow) var(--ease) backwards;
 }
 .stagger > *:nth-child(1) {
   animation-delay: 0ms;

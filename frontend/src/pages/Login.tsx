@@ -52,7 +52,7 @@ export default function Login() {
 
       <div className="w-full max-w-sm">
         <div className="mb-7 text-center">
-          <div className="glass animate-pop mx-auto mb-5 grid size-14 place-items-center rounded-2xl text-series-1">
+          <div className="animate-pop mx-auto mb-5 grid size-14 place-items-center rounded-2xl bg-accent text-accent-ink">
             <WalletIcon size={26} />
           </div>
           <h1 className="text-[2rem] font-semibold tracking-[-0.03em]">Muney</h1>

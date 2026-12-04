@@ -49,8 +49,10 @@ export default function Layout({ children }: { children: ReactNode }) {
     <div className="flex min-h-full flex-col pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] lg:flex-row">
       {/* ---------------------------------------------------- phone top bar */}
       <header className="glass-chrome pad-safe-top sticky top-0 z-30 flex items-center justify-between border-b px-4 lg:hidden">
-        <span className="flex items-center gap-2 py-3 text-lg font-semibold tracking-[-0.02em]">
-          <WalletIcon size={20} className="text-series-1" />
+        <span className="flex items-center gap-2.5 py-3 text-lg font-bold tracking-[-0.03em]">
+          <span className="grid size-7 place-items-center rounded-lg bg-accent text-accent-ink">
+            <WalletIcon size={15} strokeWidth={2.2} />
+          </span>
           Muney
         </span>
         <div className="flex items-center gap-1">
@@ -60,7 +62,7 @@ export default function Layout({ children }: { children: ReactNode }) {
             className={({ isActive }) =>
               cx(
                 'grid size-11 place-items-center rounded-full active:bg-black/10 dark:active:bg-white/10',
-                isActive ? 'text-series-1' : 'text-ink-2',
+                isActive ? 'text-ink' : 'text-muted',
               )
             }
           >
@@ -86,12 +88,12 @@ export default function Layout({ children }: { children: ReactNode }) {
       </header>
 
       {/* ------------------------------------------------- desktop sidebar */}
-      <aside className="glass z-20 hidden shrink-0 lg:sticky lg:top-4 lg:m-4 lg:mr-0 lg:block lg:h-[calc(100vh-2rem)] lg:w-64 lg:rounded-glass">
+      <aside className="z-20 hidden shrink-0 border-r border-hairline lg:sticky lg:top-0 lg:block lg:h-screen lg:w-64">
         <div className="flex h-full flex-col">
           <div className="px-5 pt-6 pb-5">
-            <span className="flex items-center gap-2.5 text-xl font-semibold tracking-[-0.02em]">
-              <span className="glass-inset grid size-8 place-items-center rounded-xl text-series-1">
-                <WalletIcon size={17} />
+            <span className="flex items-center gap-2.5 text-xl font-bold tracking-[-0.03em]">
+              <span className="grid size-8 place-items-center rounded-xl bg-accent text-accent-ink">
+                <WalletIcon size={17} strokeWidth={2.2} />
               </span>
               Muney
             </span>
@@ -108,8 +110,8 @@ export default function Layout({ children }: { children: ReactNode }) {
                   cx(
                     'spring group flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm',
                     isActive
-                      ? 'bg-series-1 font-medium text-white shadow-[0_2px_10px_rgb(42_120_214/0.35)]'
-                      : 'text-ink-2 hover:bg-black/[0.05] hover:text-ink dark:hover:bg-white/[0.08]',
+                      ? 'bg-selected font-semibold text-ink'
+                      : 'text-muted hover:bg-selected hover:text-ink',
                   )
                 }
               >
@@ -119,7 +121,7 @@ export default function Layout({ children }: { children: ReactNode }) {
                       size={17}
                       className={cx(
                         'spring shrink-0',
-                        isActive ? 'text-white' : 'text-muted group-hover:text-ink',
+                        isActive ? 'text-ink' : 'text-muted group-hover:text-ink',
                       )}
                     />
                     {label}
@@ -130,7 +132,7 @@ export default function Layout({ children }: { children: ReactNode }) {
           </nav>
 
           <div className="mt-auto px-4 pt-4 pb-4">
-            <div className="glass-inset rounded-xl px-3 py-2.5 text-xs">
+            <div className="rounded-xl border border-hairline bg-surface px-3 py-2.5 text-xs">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-muted">Rates</span>
                 <span
@@ -164,17 +166,18 @@ export default function Layout({ children }: { children: ReactNode }) {
 
       {/* Bottom padding clears the phone tab bar; the calc keeps content off
           the home indicator on notched devices. */}
-      <main className="min-w-0 flex-1 px-4 py-5 pb-[calc(5rem+env(safe-area-inset-bottom))] sm:px-6 lg:px-8 lg:py-8 lg:pb-8">
+      <main className="min-w-0 flex-1 px-4 py-5 pb-[calc(9.25rem+env(safe-area-inset-bottom))] sm:px-6 lg:px-10 lg:py-9 lg:pb-28">
         <div className="mx-auto max-w-6xl">{children}</div>
       </main>
 
-      {/* -------------------------------------------------- phone tab bar */}
+      {/* ---------------------------------------------- phone tab bar (dock) */}
+      {/* A floating dock rather than a full-width bar: it sits clear of the
+          screen edges and the home indicator, like the system's own. */}
       <nav
         aria-label="Main"
-        // Fixed, so it sits outside the root's padding and needs its own.
-        className="glass-chrome pad-safe-bottom fixed inset-x-0 bottom-0 z-40 border-t pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] lg:hidden"
+        className="glass-chrome fixed inset-x-3 bottom-[calc(env(safe-area-inset-bottom)+0.625rem)] z-40 rounded-[1.75rem] border shadow-[0_14px_40px_rgb(0_0_0/0.45)] lg:hidden"
       >
-        <ul className="flex">
+        <ul className="flex p-1.5">
           {NAV.filter((item) => item.phone !== false).map(({ to, short, Icon }) => (
             <li key={to} className="flex-1">
               <NavLink
@@ -182,16 +185,23 @@ export default function Layout({ children }: { children: ReactNode }) {
                 end={to === '/'}
                 className={({ isActive }) =>
                   cx(
-                    // min-h-14 keeps every tab at/above the 44pt touch target.
-                    'flex min-h-14 flex-col items-center justify-center gap-0.5 px-1 py-1.5',
-                    isActive ? 'text-series-1' : 'text-muted',
+                    // 3.25rem tall: above the 44pt touch target.
+                    'spring flex min-h-[3.25rem] flex-col items-center justify-center gap-0.5 rounded-[1.375rem] px-0.5',
+                    isActive ? 'bg-selected text-ink' : 'text-muted active:bg-selected',
                   )
                 }
               >
                 {({ isActive }) => (
                   <>
-                    <Icon size={20} strokeWidth={isActive ? 2.2 : 1.75} />
-                    <span className={cx('text-[10px]', isActive && 'font-semibold')}>{short}</span>
+                    <Icon size={19} strokeWidth={isActive ? 2.2 : 1.75} />
+                    <span
+                      className={cx(
+                        'text-[0.625rem] tracking-[-0.01em]',
+                        isActive ? 'font-semibold' : 'font-medium',
+                      )}
+                    >
+                      {short}
+                    </span>
                   </>
                 )}
               </NavLink>

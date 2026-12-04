@@ -2,7 +2,7 @@ import { useState } from 'react'
 import type { FormEvent } from 'react'
 
 import { InactiveBadge, LiabilityBadge } from '@/components/badges'
-import { DualAmount } from '@/components/finance'
+import { AccountIcon, Amount, DualAmount } from '@/components/finance'
 import { PlusIcon } from '@/components/icons'
 import {
   Button,
@@ -132,27 +132,25 @@ export default function Accounts() {
       <ErrorNote error={accounts.error ?? remove.error} />
 
       {data && data.accounts.length > 0 && (
-        <section className="stagger mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          <Card className="px-5 py-4 sm:col-span-2 lg:col-span-1">
-            <p className="text-[0.6875rem] font-semibold tracking-[0.08em] text-muted uppercase">
-              Net worth
-            </p>
-            <p className="mt-2 text-2xl font-semibold tracking-tight">
-              {signedMoney(data.net_worth, data.base_currency)}
+        <section className="stagger mb-5 grid gap-3 sm:grid-cols-2">
+          <div className="hero-surface rounded-glass px-6 pt-7 pb-6 sm:col-span-2 sm:px-8">
+            <p className="eyebrow">Net worth</p>
+            <p className="mt-4 text-[2.6rem] leading-none font-bold tracking-[-0.045em] sm:text-[3.25rem]">
+              <Amount value={data.net_worth} currency={data.base_currency} variant="hero" />
             </p>
             {second && data.net_worth_secondary !== null && (
-              <p className="tabular text-sm text-ink-2">
+              <p className="tabular mt-3 text-[0.9375rem] font-medium text-ink-2">
                 ≈ {signedMoney(data.net_worth_secondary, second)}
               </p>
             )}
-          </Card>
+          </div>
           {data.by_currency.map((row) => (
-            <Card key={row.currency} className="px-5 py-4">
-              <p className="text-[0.6875rem] font-semibold tracking-[0.08em] text-muted uppercase">
+            <Card key={row.currency} className="px-5 py-5">
+              <p className="eyebrow">
                 {row.currency} accounts · {row.account_count}
               </p>
-              <p className="tabular mt-2 text-xl font-semibold">
-                {signedMoney(row.total, row.currency)}
+              <p className="mt-3 text-[1.375rem] leading-none font-bold tracking-[-0.03em]">
+                <Amount value={row.total} currency={row.currency} />
               </p>
               {row.currency !== data.base_currency && row.base_total !== null && (
                 <p className="tabular text-sm text-ink-2">
@@ -183,13 +181,9 @@ export default function Accounts() {
                 <button
                   type="button"
                   onClick={() => startEdit(a)}
-                  className="flex w-full items-center gap-4 px-4 py-3.5 text-left"
+                  className="flex w-full items-center gap-3.5 px-4 py-4 text-left hover:bg-black/[0.02] sm:px-5 dark:hover:bg-white/[0.03]"
                 >
-                  <span
-                    aria-hidden="true"
-                    className="h-10 w-1.5 shrink-0 rounded-full"
-                    style={{ backgroundColor: a.color || 'var(--series-1)' }}
-                  />
+                  <AccountIcon account={a} />
                   <div className="min-w-0 flex-1">
                     <p className="flex flex-wrap items-center gap-2 font-medium">
                       <span className="truncate">{a.name}</span>

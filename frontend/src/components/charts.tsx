@@ -26,7 +26,7 @@ export function StatTile({
     tone === 'good' ? 'text-good-text' : tone === 'critical' ? 'text-critical' : 'text-ink'
   return (
     <Card className="px-5 py-5 hover:-translate-y-0.5">
-      <p className="text-[0.6875rem] font-semibold tracking-[0.08em] text-muted uppercase">
+      <p className="eyebrow">
         {label}
       </p>
       {/* Hero figures keep proportional figures; only aligned columns go tabular. */}
@@ -111,7 +111,7 @@ export function BarList({
                   {money(total, currency)}
                 </span>
               </div>
-              <div className="glass-inset h-2.5 w-full overflow-hidden rounded-full p-0">
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-selected">
                 <div
                   className="spring flex h-full gap-[2px]"
                   style={{ width: `${width}%` }}
@@ -124,8 +124,8 @@ export function BarList({
                         title={`${row.label} · ${segment.label}: ${money(segment.value, currency)}`}
                         className={cx(
                           'h-full min-w-[3px]',
-                          segmentIndex === visible.length - 1 ? 'rounded-r-[4px]' : '',
-                          segmentIndex === 0 ? 'rounded-l-[4px]' : '',
+                          segmentIndex === visible.length - 1 ? 'rounded-r-full' : '',
+                          segmentIndex === 0 ? 'rounded-l-full' : '',
                         )}
                         style={{
                           backgroundColor: segment.color,
@@ -158,10 +158,10 @@ export function Panel({
   children: ReactNode
 }) {
   return (
-    <Card className="px-5 py-5">
+    <Card className="px-5 py-5 sm:px-6 sm:py-6">
       <div className="mb-5 flex items-start justify-between gap-3">
         <div>
-          <h2 className="text-sm font-semibold tracking-[-0.01em] text-ink">{title}</h2>
+          <h2 className="text-[1.0625rem] font-semibold tracking-[-0.02em] text-ink">{title}</h2>
           {subtitle && <p className="mt-1 text-xs leading-relaxed text-muted">{subtitle}</p>}
         </div>
         {action}

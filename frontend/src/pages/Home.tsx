@@ -1,9 +1,12 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Link } from 'react-router-dom'
 
 import { BarList, Panel } from '@/components/charts'
 import { EnvelopeBadge, StaleRatesBadge } from '@/components/badges'
 import {
+  AccountIcon,
+  Amount,
   DualAmount,
   MonthNav,
   ProgressBar,
@@ -64,7 +67,7 @@ export default function Home() {
   return (
     <div className="animate-rise flex flex-col gap-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-semibold tracking-tight">Overview</h1>
+        <h1 className="text-[2rem] leading-tight font-bold tracking-[-0.035em]">Overview</h1>
         <div className="flex items-center gap-2">
           {fx.data?.is_stale && <StaleRatesBadge />}
           <MonthNav year={year} month={month} onChange={set} />
@@ -74,20 +77,16 @@ export default function Home() {
       <ErrorNote error={error} />
 
       {/* ------------------------------------------------------ net worth */}
-      <Card className="px-5 py-5">
-        <p className="text-[0.6875rem] font-semibold tracking-[0.08em] text-muted uppercase">
-          Total balance
+      <section className="hero-surface animate-rise rounded-glass px-6 pt-7 pb-6 sm:px-8 sm:pt-8">
+        <p className="eyebrow">Total balance</p>
+        <p className="mt-4 text-[2.6rem] leading-none font-bold tracking-[-0.045em] sm:text-[3.5rem]">
+          <Amount value={overview.net_worth} currency={base} variant="hero" />
         </p>
-        <div className="mt-2 flex flex-wrap items-baseline gap-x-4 gap-y-1">
-          <p className="text-[2rem] leading-none font-semibold tracking-[-0.03em]">
-            {signedMoney(overview.net_worth, base)}
+        {second && overview.net_worth_secondary !== null && (
+          <p className="tabular mt-3 text-[0.9375rem] font-medium text-ink-2">
+            ≈ {signedMoney(overview.net_worth_secondary, second)}
           </p>
-          {second && overview.net_worth_secondary !== null && (
-            <p className="tabular text-lg text-ink-2">
-              ≈ {signedMoney(overview.net_worth_secondary, second)}
-            </p>
-          )}
-        </div>
+        )}
         {overview.unconvertible.length > 0 && (
           <p className="mt-2 text-xs text-warning">
             No rate for {overview.unconvertible.join(', ')} — left out of the total.
@@ -102,20 +101,21 @@ export default function Home() {
             to start tracking.
           </p>
         ) : (
-          <div className="scroll-x -mx-1 mt-4">
+          <div className="scroll-x -mx-1 mt-6">
             <div className="flex gap-2.5 px-1 pb-1">
               {overview.accounts.map((a) => (
                 <Link
                   key={a.id}
                   to="/accounts"
-                  className="glass-inset spring min-w-[11rem] shrink-0 rounded-xl px-3 py-2.5 hover:-translate-y-0.5"
-                  style={{ borderLeft: `3px solid ${a.color || 'var(--series-1)'}` }}
+                  className="spring flex min-w-[13rem] shrink-0 items-start gap-3 rounded-2xl border border-hairline bg-black/[0.025] px-3.5 py-3 hover:-translate-y-0.5 dark:bg-black/30"
                 >
+                  <AccountIcon account={a} size="sm" />
+                  <div className="min-w-0">
                   <p className="truncate text-xs text-muted">
                     {a.institution ? `${a.institution} · ` : ''}
                     {a.name}
                   </p>
-                  <div className="mt-1 [&>div]:text-left">
+                  <div className="mt-0.5 [&>div]:text-left">
                     <DualAmount
                       amount={a.balance}
                       currency={a.currency}
@@ -126,32 +126,33 @@ export default function Home() {
                       negative={a.is_liability}
                     />
                   </div>
+                  </div>
                 </Link>
               ))}
             </div>
           </div>
         )}
-      </Card>
+      </section>
 
       {/* --------------------------------------------------- month totals */}
       <section className="stagger grid grid-cols-2 gap-3 lg:grid-cols-4">
         {[
           {
             label: 'Income',
-            value: money(r.income, base),
-            tone: 'text-good-text',
+            value: <Amount value={r.income} currency={base} />,
+            tone: r.income > 0 ? 'text-good-text' : 'text-ink',
             note: change(r.income, r.previous_income),
           },
           {
             label: 'Spending',
-            value: money(r.expense, base),
+            value: <Amount value={r.expense} currency={base} />,
             tone: 'text-ink',
             note: change(r.expense, r.previous_expense),
           },
           {
             label: 'Net',
-            value: signedMoney(r.net, base),
-            tone: r.net >= 0 ? 'text-good-text' : 'text-critical',
+            value: <Amount value={r.net} currency={base} />,
+            tone: r.net > 0 ? 'text-good-text' : r.net < 0 ? 'text-critical' : 'text-ink',
             note:
               second && r.secondary_rate
                 ? `≈ ${signedMoney(r.net / r.secondary_rate, second)}`
@@ -164,11 +165,14 @@ export default function Home() {
             note: `${r.transaction_count} transactions`,
           },
         ].map((tile) => (
-          <Card key={tile.label} className="px-4 py-4">
-            <p className="text-[0.6875rem] font-semibold tracking-[0.08em] text-muted uppercase">
-              {tile.label}
-            </p>
-            <p className={cx('tabular mt-2 text-lg leading-tight font-semibold', tile.tone)}>
+          <Card key={tile.label} className="px-4 py-4 sm:px-5">
+            <p className="eyebrow">{tile.label}</p>
+            <p
+              className={cx(
+                'mt-2.5 text-[1.1875rem] leading-tight font-bold tracking-[-0.025em] sm:text-xl',
+                tile.tone,
+              )}
+            >
               {tile.value}
             </p>
             {tile.note && <p className="mt-1 text-xs text-muted">{tile.note}</p>}
@@ -186,7 +190,7 @@ export default function Home() {
               : undefined
           }
           action={
-            <Link to="/budget" className="text-xs text-series-1 underline-offset-2 hover:underline">
+            <Link to="/budget" className="text-xs font-medium text-ink-2 underline-offset-4 hover:text-ink hover:underline">
               Details
             </Link>
           }
@@ -234,8 +238,8 @@ export default function Home() {
       {/* ----------------------------------------------------------- recent */}
       <Card className="overflow-hidden">
         <div className="flex items-center justify-between px-4 pt-4 pb-2">
-          <h2 className="text-sm font-semibold">Recent</h2>
-          <Link to="/activity" className="text-xs text-series-1 underline-offset-2 hover:underline">
+          <h2 className="text-[1.0625rem] font-semibold tracking-[-0.02em]">Recent</h2>
+          <Link to="/activity" className="text-xs font-medium text-ink-2 underline-offset-4 hover:text-ink hover:underline">
             All transactions
           </Link>
         </div>
@@ -272,16 +276,47 @@ export default function Home() {
   )
 }
 
-/** Floating "+" — sits above the phone tab bar, bottom-right on desktop. */
+/**
+ * Floating "+": just above the phone dock, bottom-right on desktop.
+ *
+ * It slides out of the way while you scroll down through a list, so it never
+ * sits on a row you're reading, and comes back as soon as you scroll up. The
+ * page's bottom padding (Layout) leaves room for it at the end of the page.
+ */
 export function AddButton({ onClick }: { onClick: () => void }) {
-  return (
+  const [hidden, setHidden] = useState(false)
+
+  useEffect(() => {
+    let last = window.scrollY
+    const onScroll = () => {
+      const y = window.scrollY
+      const atEnd = window.innerHeight + y >= document.documentElement.scrollHeight - 4
+      if (atEnd || y < 80 || y < last - 6) setHidden(false)
+      else if (y > last + 6) setHidden(true)
+      last = y
+    }
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => window.removeEventListener('scroll', onScroll)
+  }, [])
+
+  // Portalled to <body> so it's fixed to the screen, whatever the page wraps it in.
+  return createPortal(
     <Button
       variant="primary"
       onClick={onClick}
       aria-label="Add transaction"
-      className="fixed right-5 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-30 size-14 rounded-full! p-0! shadow-[0_8px_24px_rgb(42_120_214/0.45)] lg:right-10 lg:bottom-10"
+      tabIndex={hidden ? -1 : undefined}
+      aria-hidden={hidden || undefined}
+      // `transform` (not Tailwind's translate) so Button's .spring transition animates it.
+      style={hidden ? { transform: 'translateY(1.5rem)' } : undefined}
+      className={cx(
+        'fixed right-4 bottom-[calc(5.375rem+env(safe-area-inset-bottom))] z-30 size-13 rounded-full! p-0!',
+        'shadow-[0_10px_30px_rgb(0_0_0/0.45)] lg:right-8 lg:bottom-8 lg:size-14',
+        hidden && 'pointer-events-none opacity-0',
+      )}
     >
       <PlusIcon size={24} strokeWidth={2.25} />
-    </Button>
+    </Button>,
+    document.body,
   )
 }

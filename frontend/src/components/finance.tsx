@@ -7,7 +7,15 @@ import { useEffect, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 
 import { LlmBadge } from '@/components/badges'
-import { ChevronLeftIcon, ChevronRightIcon, SparklesIcon, TransferIcon } from '@/components/icons'
+import {
+  BankIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  DebtIcon,
+  SparklesIcon,
+  TransferIcon,
+  WalletIcon,
+} from '@/components/icons'
 import {
   Button,
   ConfirmButton,
@@ -19,7 +27,7 @@ import {
   Textarea,
   cx,
 } from '@/components/ui'
-import { MONTHS, localDate, money, signedMoney } from '@/lib/format'
+import { MONTHS, localDate, money, moneyParts, signedMoney } from '@/lib/format'
 import {
   useAccounts,
   useCategories,
@@ -58,24 +66,28 @@ export function MonthNav({
     : new Date(year, month - 1, 1).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })
 
   return (
-    <div className="flex items-center gap-1">
-      <button
-        type="button"
-        aria-label={yearOnly ? 'Previous year' : 'Previous month'}
-        onClick={() => step(-1)}
-        className="spring grid size-10 place-items-center rounded-full text-ink-2 hover:bg-black/5 dark:hover:bg-white/10"
-      >
-        <ChevronLeftIcon />
-      </button>
-      <span className="min-w-[9.5rem] text-center text-sm font-semibold">{label}</span>
-      <button
-        type="button"
-        aria-label={yearOnly ? 'Next year' : 'Next month'}
-        onClick={() => step(1)}
-        className="spring grid size-10 place-items-center rounded-full text-ink-2 hover:bg-black/5 dark:hover:bg-white/10"
-      >
-        <ChevronRightIcon />
-      </button>
+    <div className="flex items-center gap-2">
+      <div className="flex items-center rounded-full border border-hairline bg-surface p-1">
+        <button
+          type="button"
+          aria-label={yearOnly ? 'Previous year' : 'Previous month'}
+          onClick={() => step(-1)}
+          className="spring grid size-9 place-items-center rounded-full text-ink-2 hover:bg-selected hover:text-ink"
+        >
+          <ChevronLeftIcon size={16} />
+        </button>
+        <span className="min-w-[8.5rem] text-center text-sm font-semibold tracking-[-0.01em]">
+          {label}
+        </span>
+        <button
+          type="button"
+          aria-label={yearOnly ? 'Next year' : 'Next month'}
+          onClick={() => step(1)}
+          className="spring grid size-9 place-items-center rounded-full text-ink-2 hover:bg-selected hover:text-ink"
+        >
+          <ChevronRightIcon size={16} />
+        </button>
+      </div>
       {!isCurrent && (
         <Button
           size="sm"
@@ -100,6 +112,71 @@ export function useMonthState() {
 }
 
 /* --------------------------------------------------------------- amounts */
+
+/**
+ * A money figure typeset the way a statement would: the currency code small
+ * and quiet, the whole number in front, the cents receding.
+ *
+ * `hero` is for the one big number on a card; `inline` sits in running text
+ * and lists. Sizes are relative (em), so the parent's font size sets the scale.
+ */
+export function Amount({
+  value,
+  currency,
+  variant = 'inline',
+  className,
+}: {
+  value: number
+  currency: string
+  variant?: 'hero' | 'inline'
+  className?: string
+}) {
+  const { sign, code, whole, fraction } = moneyParts(value, currency)
+  const hero = variant === 'hero'
+  return (
+    <span className={cx('tabular whitespace-nowrap', className)}>
+      {sign}
+      <span
+        className={cx(
+          'font-semibold tracking-normal opacity-55',
+          hero ? 'mr-[0.3em] align-[0.42em] text-[0.42em]' : 'mr-[0.25em] text-[0.82em]',
+        )}
+      >
+        {code}
+      </span>
+      {whole}
+      <span className={cx('opacity-45', hero && 'text-[0.62em]')}>{fraction}</span>
+    </span>
+  )
+}
+
+/** An account's mark: what kind of account it is, tinted with its colour. */
+export function AccountIcon({
+  account,
+  size = 'md',
+}: {
+  account: Pick<Account, 'account_type' | 'color' | 'is_liability'>
+  size?: 'sm' | 'md'
+}) {
+  const tint = account.color || 'var(--ink-2)'
+  const Icon = account.is_liability
+    ? DebtIcon
+    : account.account_type === 'cash' || account.account_type === 'wallet'
+      ? WalletIcon
+      : BankIcon
+  return (
+    <span
+      aria-hidden="true"
+      className={cx(
+        'grid shrink-0 place-items-center rounded-full',
+        size === 'md' ? 'size-10' : 'size-8',
+      )}
+      style={{ color: tint, backgroundColor: `color-mix(in srgb, ${tint} 16%, transparent)` }}
+    >
+      <Icon size={size === 'md' ? 18 : 15} strokeWidth={2} />
+    </span>
+  )
+}
 
 /**
  * An account's balance in its own currency, with its value in the other
@@ -141,7 +218,7 @@ export function DualAmount({
           negative && amount !== 0 && 'text-critical',
         )}
       >
-        {signedMoney(sign * amount, currency)}
+        <Amount value={sign * amount} currency={currency} />
       </p>
       {others.length > 0 && (
         <p className="tabular text-xs text-muted">{others.map((o) => `≈ ${o}`).join(' · ')}</p>
@@ -151,12 +228,15 @@ export function DualAmount({
 }
 
 export function TxnAmount({ txn }: { txn: Transaction }) {
-  const text = money(txn.amount, txn.currency)
   if (txn.kind === 'income')
-    return <span className="tabular font-semibold text-good-text">+{text}</span>
+    return (
+      <span className="font-semibold text-good-text">
+        +<Amount value={txn.amount} currency={txn.currency} />
+      </span>
+    )
   if (txn.kind === 'transfer')
-    return <span className="tabular font-semibold text-ink-2">{text}</span>
-  return <span className="tabular font-semibold">−{text}</span>
+    return <Amount value={txn.amount} currency={txn.currency} className="font-semibold text-ink-2" />
+  return <Amount value={-txn.amount} currency={txn.currency} className="font-semibold" />
 }
 
 /* -------------------------------------------------------------- category */
@@ -213,7 +293,7 @@ export function ProgressBar({
 }) {
   const width = Math.max(0, Math.min(value, 100))
   return (
-    <div className="glass-inset h-2.5 w-full overflow-hidden rounded-full p-0">
+    <div className="h-1.5 w-full overflow-hidden rounded-full bg-selected">
       <div
         className="spring h-full rounded-full"
         style={{ width: `${width}%`, backgroundColor: over ? 'var(--critical)' : color }}
@@ -422,7 +502,7 @@ export function TransactionModal({
               onClick={() => setDraft({ ...draft, kind: value, category_id: null })}
               className={cx(
                 'spring rounded-full py-1.5 text-sm font-medium',
-                draft.kind === value ? 'bg-series-1 text-white' : 'text-ink-2',
+                draft.kind === value ? 'bg-accent font-semibold text-accent-ink' : 'text-ink-2',
               )}
             >
               {label}
@@ -641,18 +721,18 @@ export function TransactionRow({
       <button
         type="button"
         onClick={onClick}
-        className="spring flex w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-black/[0.03] dark:hover:bg-white/[0.05]"
+        className="spring flex w-full items-center gap-3.5 px-4 py-3 text-left hover:bg-black/[0.03] dark:hover:bg-white/[0.04]"
       >
         <CategoryIcon category={category} kind={txn.kind} />
         <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-medium">{title}</p>
+          <p className="truncate text-[0.9375rem] font-medium tracking-[-0.01em]">{title}</p>
           <p className="truncate text-xs text-muted">
             {txn.kind === 'transfer' ? 'Transfer' : <CategoryLabel category={category} />}
             {accountName && txn.kind !== 'transfer' ? ` · ${accountName}` : ''}
             {txn.source === 'sms' ? ' · SMS' : ''}
           </p>
         </div>
-        <div className="shrink-0 text-right">
+        <div className="shrink-0 text-right text-[0.9375rem]">
           <TxnAmount txn={txn} />
           {txn.currency !== baseCurrency && txn.base_amount !== null && (
             <p className="tabular text-xs text-muted">≈ {money(txn.base_amount, baseCurrency)}</p>

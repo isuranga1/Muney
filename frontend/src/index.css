@@ -1,7 +1,7 @@
 /**
  * Entry stylesheet. Kept deliberately thin — three concerns, three files:
  *
- *   styles/tokens.css      colour + glass values      ← change colours here
+ *   styles/tokens.css      colour values              ← change colours here
  *   styles/animations.css  keyframes + motion         ← change motion here
  *   index.css (this file)  Tailwind wiring, base, reusable surface classes
  */
@@ -25,6 +25,10 @@
   --color-grid: var(--grid);
   --color-line: var(--line);
   --color-hairline: var(--hairline);
+  --color-chrome: var(--chrome);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-selected: var(--selected);
 
   --color-series-1: var(--series-1);
   --color-series-2: var(--series-2);
@@ -41,9 +45,10 @@
   --color-serious: var(--serious);
   --color-critical: var(--critical);
 
-  --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI Variable',
-    'Segoe UI', system-ui, sans-serif;
-  --radius-glass: 1.25rem;
+  /* Inter is bundled (see main.tsx), so every device renders the same type. */
+  --font-sans: 'Inter Variable', -apple-system, BlinkMacSystemFont, 'SF Pro Display',
+    'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif;
+  --radius-glass: 1.5rem;
 }
 
 /* ------------------------------------------------------------------ base */
@@ -58,29 +63,24 @@ body {
   background-color: var(--page);
   color: var(--ink);
   font-family: var(--font-sans);
+  /* Inter's tailed "l" and serifed "I", so l, I and 1 never look alike. */
+  font-feature-settings: 'cv05', 'cv08';
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
-}
-
-/* The ambient field: fixed, behind everything, never scrolls. The blur layers
-   above sample this — it is what makes the glass read as glass rather than as
-   flat grey. */
-body::before {
-  content: '';
-  position: fixed;
-  inset: -20%;
-  z-index: -1;
-  pointer-events: none;
-  background:
-    radial-gradient(50rem 50rem at 28% 22%, var(--wash-1), transparent 64%),
-    radial-gradient(44rem 44rem at 76% 26%, var(--wash-2), transparent 62%),
-    radial-gradient(52rem 52rem at 54% 82%, var(--wash-3), transparent 66%);
-  filter: blur(20px);
 }
 
 /* Columns of figures align; standalone hero numbers keep proportional figures. */
 .tabular {
   font-variant-numeric: tabular-nums;
+}
+
+/* Small uppercase labels above figures: "TOTAL BALANCE". */
+.eyebrow {
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
 }
 
 /* ------------------------------------------------------------------ mobile */
@@ -129,7 +129,7 @@ body::before {
 }
 
 ::selection {
-  background-color: color-mix(in oklab, var(--series-1) 30%, transparent);
+  background-color: color-mix(in oklab, var(--ink) 22%, transparent);
 }
 
 * {
@@ -140,30 +140,38 @@ body::before {
 /* ------------------------------------------------------------ components */
 
 @layer components {
-  /* Primary glass layer: cards, panels. */
+  /* Cards and panels: a solid plate set apart by a hairline, no blur.
+     (Named for the old frosted look; kept so every call site still works.) */
   .glass {
     background-color: var(--surface);
-    backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
-    -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+    background-image: var(--surface-sheen);
     border: 1px solid var(--hairline);
     box-shadow:
       inset 0 1px 0 0 var(--glass-highlight),
       var(--glass-shadow);
   }
 
-  /* Chrome floating above scrolling content: sidebar, sticky bars. */
+  /* Bars floating over scrolling content: the only blurred surface left. */
   .glass-chrome {
-    background-color: var(--surface);
-    backdrop-filter: blur(40px) saturate(200%);
-    -webkit-backdrop-filter: blur(40px) saturate(200%);
+    background-color: var(--chrome);
+    backdrop-filter: blur(24px) saturate(160%);
+    -webkit-backdrop-filter: blur(24px) saturate(160%);
     border-color: var(--hairline);
+  }
+
+  /* The card that leads a page. */
+  .hero-surface {
+    background: var(--hero-bg);
+    border: 1px solid var(--hero-edge);
+    box-shadow:
+      inset 0 1px 0 0 var(--glass-highlight),
+      var(--glass-shadow);
   }
 
   /* Sheets that sit above a scrim. */
   .glass-raised {
-    background-color: var(--surface);
-    backdrop-filter: blur(44px) saturate(200%);
-    -webkit-backdrop-filter: blur(44px) saturate(200%);
+    background-color: var(--surface-solid);
+    background-image: var(--surface-sheen);
     border: 1px solid var(--hairline);
     box-shadow:
       inset 0 1px 0 0 var(--glass-highlight),
@@ -230,15 +238,19 @@ body::before {
     transform: scale(0.9);
   }
   .checkbox:checked {
-    background-color: var(--series-1);
-    border-color: var(--series-1);
+    background-color: var(--accent);
+    border-color: var(--accent);
     background-image: url("data:image/svg+xml,%3csvg viewBox='0 0 16 16' fill='none' xmlns='http://www.w3.org/2000/svg'%3e%3cpath d='M3.5 8.5l3 3 6-6' stroke='white' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3e%3c/svg%3e");
     background-size: 100% 100%;
     background-position: center;
     background-repeat: no-repeat;
   }
+  /* On the white dark-mode accent the tick has to be black. */
+  .dark .checkbox:checked {
+    background-image: url("data:image/svg+xml,%3csvg viewBox='0 0 16 16' fill='none' xmlns='http://www.w3.org/2000/svg'%3e%3cpath d='M3.5 8.5l3 3 6-6' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3e%3c/svg%3e");
+  }
   .checkbox:focus-visible {
-    outline: 2px solid var(--series-1);
+    outline: 2px solid var(--accent);
     outline-offset: 2px;
   }
 

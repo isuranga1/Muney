@@ -145,7 +145,7 @@ export default function Inbox() {
       )}
       {config.data && config.data.llm_provider === 'none' && (
         <Card className="flex items-start gap-2.5 px-4 py-3 text-sm">
-          <SparklesIcon size={16} className="mt-px shrink-0 text-series-1" />
+          <SparklesIcon size={16} className="mt-px shrink-0 text-ink-2" />
           <span>
             AI reading is off, so only messages a regex parser knows are recorded automatically. Set{' '}
             <code>LLM_PROVIDER</code> to read any bank's format.
@@ -245,7 +245,7 @@ export default function Inbox() {
                   onClick={() => setDraft({ ...draft, kind: k, category_id: null })}
                   className={cx(
                     'spring rounded-full py-1.5 text-sm font-medium',
-                    draft.kind === k ? 'bg-series-1 text-white' : 'text-ink-2',
+                    draft.kind === k ? 'bg-accent font-semibold text-accent-ink' : 'text-ink-2',
                   )}
                 >
                   {titleCase(k)}

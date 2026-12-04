@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 
 import { EnvelopeBadge } from '@/components/badges'
 import { MoveModal, OverspendAlerts, approx, fxOf } from '@/components/budget'
+import { Amount } from '@/components/finance'
 import type { MoveMode } from '@/components/budget'
 import { AlertTriangleIcon, PlusIcon, TransferIcon } from '@/components/icons'
 import {
@@ -51,12 +52,10 @@ export default function Funds() {
         <>
           <OverspendAlerts data={data} />
 
-          <Card className="px-5 py-4">
-            <p className="text-[0.6875rem] font-semibold tracking-[0.08em] text-muted uppercase">
-              All buckets
-            </p>
-            <p className="tabular mt-2 text-2xl font-semibold tracking-tight">
-              {signedMoney(data.total, data.base_currency)}
+          <section className="hero-surface rounded-glass px-6 py-7 sm:px-8">
+            <p className="eyebrow">All buckets</p>
+            <p className="mt-4 text-[2.6rem] leading-none font-bold tracking-[-0.045em] sm:text-[3rem]">
+              <Amount value={data.total} currency={data.base_currency} variant="hero" />
             </p>
             {approx(data.total, data.base_currency, fxOf(data)) && (
               <p className="tabular text-sm text-ink-2">
@@ -67,7 +66,7 @@ export default function Funds() {
               Income shared out so far, minus what was spent from each bucket, with funds in other
               currencies at today's rate. The money itself stays in whichever account it's in.
             </p>
-          </Card>
+          </section>
 
           <section className="stagger grid gap-3 md:grid-cols-2">
             {data.funds.map((fund, i) => (
@@ -163,11 +162,14 @@ function FundCard({
       </div>
 
       <p
-        className={cx('tabular mt-3 text-2xl font-semibold tracking-tight', over && 'text-critical')}
+        className={cx(
+          'mt-4 text-[1.75rem] leading-none font-bold tracking-[-0.035em]',
+          over && 'text-critical',
+        )}
       >
-        {signedMoney(fund.balance, code)}
+        <Amount value={fund.balance} currency={code} />
       </p>
-      {valued && <p className="tabular text-xs text-muted">{valued}</p>}
+      {valued && <p className="tabular mt-1.5 text-xs text-muted">{valued}</p>}
 
       <dl className="mt-3 flex flex-col gap-1 border-t border-hairline pt-3 text-xs">
         {rows

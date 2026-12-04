@@ -30,6 +30,30 @@ export function money(
   }
 }
 
+/** An amount split for display: "−", "LKR", "1,402,350", ".86". */
+export function moneyParts(
+  value: number,
+  currency: string,
+): { sign: string; code: string; whole: string; fraction: string } {
+  try {
+    const parts = formatter(currency, false).formatToParts(Math.abs(value))
+    const pick = (...types: string[]) =>
+      parts
+        .filter((p) => types.includes(p.type))
+        .map((p) => p.value)
+        .join('')
+    return {
+      sign: value < 0 ? '−' : '',
+      code: pick('currency') || currency,
+      whole: pick('integer', 'group'),
+      fraction: pick('decimal', 'fraction'),
+    }
+  } catch {
+    const [whole, fraction = '00'] = Math.abs(value).toFixed(2).split('.')
+    return { sign: value < 0 ? '−' : '', code: currency, whole, fraction: `.${fraction}` }
+  }
+}
+
 export function signedMoney(value: number, currency: string, compact = false): string {
   const text = money(Math.abs(value), currency, { compact })
   return value < 0 ? `−${text}` : text

@@ -20,8 +20,8 @@
     <!-- black-translucent = the app paints its own background behind the status bar. -->
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
 
-    <meta name="theme-color" content="#eef0f4" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#08080a" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#f4f4f5" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)" />
     <meta
       name="description"
       content="Personal finance board — banks, accounts, expenses, income and news."
@@ -32,16 +32,15 @@
       // Applied before first paint so there is no flash of the wrong theme,
       // and so the sign-in screen honours the preference too (it never mounts
       // the app layout, which is where the toggle lives).
+      // Black is the default look; light mode only when you've picked it.
       ;(function () {
+        var dark = true
         try {
-          var stored = localStorage.getItem('muney.theme')
-          var dark = stored
-            ? stored === 'dark'
-            : window.matchMedia('(prefers-color-scheme: dark)').matches
-          document.documentElement.classList.toggle('dark', dark)
+          dark = localStorage.getItem('muney.theme') !== 'light'
         } catch (e) {
-          /* private mode / storage blocked — fall back to light */
+          /* private mode / storage blocked — stay dark */
         }
+        document.documentElement.classList.toggle('dark', dark)
       })()
     </script>
   </head>

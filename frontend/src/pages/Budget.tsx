@@ -5,7 +5,7 @@ import { Panel } from '@/components/charts'
 import { EnvelopeBadge } from '@/components/badges'
 import { OverspendAlerts, approx, fxOf } from '@/components/budget'
 import type { Fx } from '@/components/budget'
-import { MonthNav, ProgressBar, useMonthState } from '@/components/finance'
+import { Amount, MonthNav, ProgressBar, useMonthState } from '@/components/finance'
 import { AlertTriangleIcon, CheckIcon, PiggyBankIcon, PlusIcon } from '@/components/icons'
 import {
   Button,
@@ -47,7 +47,7 @@ export default function Budget() {
         actions={
           <Link
             to="/funds"
-            className="inline-flex items-center gap-1.5 text-sm text-series-1 underline-offset-2 hover:underline"
+            className="inline-flex items-center gap-1.5 text-sm font-medium text-ink-2 underline-offset-4 hover:text-ink hover:underline"
           >
             <PiggyBankIcon size={15} />
             Balances so far
@@ -81,14 +81,16 @@ function MonthStatus({ status: s }: { status: BudgetMonthStatus }) {
 
   return (
     <>
-      <Card className="px-5 py-4">
+      <section className="hero-surface rounded-glass px-6 py-6">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <p className="text-[0.6875rem] font-semibold tracking-[0.08em] text-muted uppercase">
+            <p className="eyebrow">
               Money for {monthLabel(year, month)}
             </p>
-            <p className="tabular mt-1.5 text-2xl font-semibold">{money(s.income_basis, base)}</p>
-            <p className="text-xs text-muted">
+            <p className="mt-3 text-[2.25rem] leading-none font-bold tracking-[-0.04em]">
+              <Amount value={s.income_basis} currency={base} variant="hero" />
+            </p>
+            <p className="mt-2 text-xs text-muted">
               {s.basis_is_override
                 ? `Set by hand · income counted ${money(s.income_actual, base)}`
                 : s.carried_income > 0
@@ -165,7 +167,7 @@ function MonthStatus({ status: s }: { status: BudgetMonthStatus }) {
             )}
           </div>
         )}
-      </Card>
+      </section>
 
       <section className="stagger grid gap-3 sm:grid-cols-2">
         {s.buckets.map((b, i) => (
@@ -225,7 +227,7 @@ function Envelope({
   const other = approx(b.available, code, fx)
 
   return (
-    <Card className={cx('px-5 py-4', b.over && 'border-critical/45')}>
+    <Card className={cx('px-5 py-5', b.over && 'border-critical/45')}>
       <div className="flex items-start justify-between gap-2">
         <div className="flex items-start gap-3">
           <span
@@ -243,15 +245,20 @@ function Envelope({
         <EnvelopeBadge over={b.over} />
       </div>
 
-      <p className={cx('tabular mt-3 text-xl font-semibold', b.over && 'text-critical')}>
-        {signedMoney(b.available, code)}
-        <span className="ml-1.5 text-sm font-normal text-muted">
+      <p
+        className={cx(
+          'mt-4 text-[1.625rem] leading-none font-bold tracking-[-0.035em]',
+          b.over && 'text-critical',
+        )}
+      >
+        <Amount value={b.available} currency={code} />
+        <span className="ml-2 text-sm font-medium tracking-normal text-muted">
           {b.over ? 'overspent' : saving ? 'in the fund' : 'left'}
         </span>
       </p>
-      {other && <p className="tabular text-xs text-muted">{other}</p>}
+      {other && <p className="tabular mt-1.5 text-xs text-muted">{other}</p>}
       {!saving && (
-        <div className="mt-2">
+        <div className="mt-3.5">
           <ProgressBar
             value={pool > 0 ? (used / pool) * 100 : used > 0 ? 100 : 0}
             color={color}
@@ -409,29 +416,29 @@ function RuleEditor() {
               </Select>
             </div>
             <div className="flex flex-wrap items-center gap-2 text-xs text-ink-2 sm:pl-11">
-              <label className="flex items-center gap-1.5">
+              <label className="flex basis-full items-center gap-2 whitespace-nowrap sm:basis-auto">
                 Kept in
                 <Select
                   aria-label="Currency"
                   value={d.currency}
                   onChange={(e) => update(i, { currency: e.target.value })}
-                  className="w-24 py-1.5 text-xs"
+                  className="w-24 shrink-0 py-1.5 text-xs"
                 >
                   {[...new Set([...currencies, d.currency])].map((c) => (
                     <option key={c}>{c}</option>
                   ))}
                 </Select>
               </label>
-              <label className="flex items-center gap-1.5">
+              <label className="flex min-w-0 basis-full items-center gap-2 whitespace-nowrap sm:basis-auto">
                 If it runs out, take from
                 <Select
                   aria-label="Covered automatically by"
                   value={d.cover_from_id}
                   disabled={!d.id}
                   onChange={(e) => update(i, { cover_from_id: e.target.value })}
-                  className="w-40 py-1.5 text-xs"
+                  className="min-w-0 flex-1 py-1.5 text-xs sm:w-44 sm:flex-none"
                 >
-                  <option value="">Nothing (alert me)</option>
+                  <option value="">Nothing, alert me</option>
                   {drafts
                     .filter((o) => o.id && o.id !== d.id)
                     .map((o) => (
@@ -587,13 +594,13 @@ function IncomeTiming() {
         {income.map((c) => (
           <li key={c.id}>
             <label className="flex cursor-pointer items-center justify-between gap-3 py-1.5 text-sm">
-              <span className="truncate">
+              <span className="min-w-0 truncate">
                 {c.icon} {c.name}
                 {c.keywords && (
-                  <span className="ml-1.5 text-xs text-muted">({c.keywords})</span>
+                  <span className="ml-1.5 hidden text-xs text-muted sm:inline">({c.keywords})</span>
                 )}
               </span>
-              <span className="flex items-center gap-2 text-xs text-muted">
+              <span className="flex shrink-0 items-center gap-2 text-xs whitespace-nowrap text-muted">
                 {c.funds_next_month ? 'next month' : 'same month'}
                 <Checkbox
                   checked={c.funds_next_month}
@@ -629,7 +636,7 @@ function CategoryMapping() {
       <ul className="grid gap-x-6 gap-y-1.5 sm:grid-cols-2">
         {expense.map((c) => (
           <li key={c.id} className="flex items-center justify-between gap-3 py-1">
-            <span className="truncate text-sm">
+            <span className="min-w-0 truncate text-sm">
               {c.icon} {c.name}
             </span>
             <Select
@@ -637,7 +644,7 @@ function CategoryMapping() {
               onChange={(e) =>
                 save.mutate({ id: c.id, bucket_id: e.target.value ? Number(e.target.value) : null })
               }
-              className={cx('w-40 py-1.5 text-xs', !c.bucket_id && 'text-muted')}
+              className={cx('w-44 shrink-0 py-1.5 text-xs', !c.bucket_id && 'text-muted')}
             >
               <option value="">No bucket</option>
               {buckets.data?.map((b) => (
@@ -659,10 +666,17 @@ function History() {
   const history = useBudgetHistory(12)
   const buckets = useBuckets()
   if (!history.data || !buckets.data?.length) return null
+  // Months before you started are all dashes; leave them out.
+  const months = history.data.filter(
+    (m) =>
+      m.income_basis !== 0 ||
+      m.buckets.some((b) => b.share !== 0 || b.spent !== 0 || b.available !== 0),
+  )
+  if (!months.length) return null
 
   return (
     <Panel
-      title="Last 12 months"
+      title="Month by month"
       subtitle="Each bucket's balance at the month's end, and the share of income it spent."
     >
       <div className="scroll-x">
@@ -679,7 +693,7 @@ function History() {
             </tr>
           </thead>
           <tbody className="divide-y divide-hairline">
-            {history.data.map((m) => (
+            {months.map((m) => (
               <tr key={`${m.year}-${m.month}`}>
                 <td className="py-2 whitespace-nowrap">
                   {MONTHS[m.month - 1]} {m.year}

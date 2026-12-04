@@ -47,7 +47,7 @@ export default function Activity() {
               onClick={() => setView(v)}
               className={cx(
                 'spring rounded-full px-4 py-1.5 text-sm font-medium',
-                view === v ? 'bg-series-1 text-white' : 'text-ink-2',
+                view === v ? 'bg-accent font-semibold text-accent-ink' : 'text-ink-2',
               )}
             >
               {v === 'month' ? 'Monthly' : 'Yearly'}
@@ -129,7 +129,9 @@ function MonthView({
           <div className="flex gap-4 text-sm">
             <span>
               <span className="text-muted">In </span>
-              <span className="tabular font-semibold text-good-text">{money(r.income, base)}</span>
+              <span className={cx('tabular font-semibold', r.income > 0 && 'text-good-text')}>
+                {money(r.income, base)}
+              </span>
             </span>
             <span>
               <span className="text-muted">Out </span>
@@ -271,13 +273,17 @@ function YearView({
 
       <section className="stagger grid grid-cols-2 gap-3 lg:grid-cols-4">
         {[
-          ['Income', money(r.income, base), 'text-good-text'],
+          ['Income', money(r.income, base), r.income > 0 ? 'text-good-text' : 'text-ink'],
           ['Spending', money(r.expense, base), 'text-ink'],
-          ['Net', signedMoney(r.net, base), r.net >= 0 ? 'text-good-text' : 'text-critical'],
+          [
+            'Net',
+            signedMoney(r.net, base),
+            r.net > 0 ? 'text-good-text' : r.net < 0 ? 'text-critical' : 'text-ink',
+          ],
           ['Avg spend / month', money(r.expense / activeMonths, base), 'text-ink'],
         ].map(([label, value, tone]) => (
           <Card key={label} className="px-4 py-4">
-            <p className="text-[0.6875rem] font-semibold tracking-[0.08em] text-muted uppercase">
+            <p className="eyebrow">
               {label}
             </p>
             <p className={cx('tabular mt-2 text-lg font-semibold', tone)}>{value}</p>

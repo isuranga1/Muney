@@ -10,7 +10,6 @@
 import { Badge } from '@/components/ui'
 import {
   AlertTriangleIcon,
-  CheckIcon,
   DebtIcon,
   PauseIcon,
   PencilIcon,
@@ -65,16 +64,19 @@ export function LlmBadge({ label = 'AI' }: { label?: string }) {
   )
 }
 
-/** Budget bucket state for the month. `null` = no income to measure against yet. */
-/** A bucket's envelope: fine, or spent past what it holds. */
+/**
+ * A bucket's envelope. Overspent is loud; fine is a quiet dot — a page full
+ * of green "all good" pills is noise, and the one red one should stand out.
+ */
 export function EnvelopeBadge({ over }: { over: boolean }) {
   return over ? (
     <Badge tone="critical" icon={<AlertTriangleIcon {...ICON} />}>
       overspent
     </Badge>
   ) : (
-    <Badge tone="good" icon={<CheckIcon {...ICON} />}>
-      in budget
-    </Badge>
+    <span className="inline-flex items-center gap-1.5 text-xs font-medium text-muted">
+      <span aria-hidden="true" className="size-1.5 rounded-full bg-good" />
+      on track
+    </span>
   )
 }
